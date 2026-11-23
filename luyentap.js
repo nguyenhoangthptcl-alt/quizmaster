@@ -4,9 +4,13 @@
   const esc = QM.escapeHtml;
   const L = ['A', 'B', 'C', 'D'], YL = ['a', 'b', 'c', 'd'];
   const SCREENS = ['noconfig', 'entry', 'info', 'practice', 'test', 'result'];
-  const S = { fb: null, uid: null, code: '', meta: null, qs: [], key: null, sub: {}, ans: {}, st: 0, timer: null, saveT: null, order: [], pr: null, submitted: false, busy: false };
+  const S = { fb: null, uid: null, code: '', meta: null, qs: [], key: null, sub: {}, ans: {}, st: 0, timer: null, revTimer: null, saveT: null, order: [], pr: null, submitted: false, busy: false, lockOn: false, vio: 0, vauto: false, lastVioAt: 0 };
   const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
-  const show = n => { SCREENS.forEach(s => $('scr-' + s).classList.toggle('hidden', s !== n)); if (n !== 'test') { $('hd-timer').classList.add('hidden'); $('hd-timer').classList.remove('flex'); } window.scrollTo(0, 0); };
+  const lockLimit = () => {
+    if (!S.meta || S.meta.mode !== 'test') return 0;
+    return S.meta.lockMax === undefined ? 3 : parseInt(S.meta.lockMax, 10) || 0;
+  };
+  const show = n => { SCREENS.forEach(s => $('scr-' + s).classList.toggle('hidden', s !== n)); if (n !== 'test') { $('hd-timer').classList.add('hidden'); $('hd-timer').classList.remove('flex'); } if (n !== 'result' && S.revTimer) { clearInterval(S.revTimer); S.revTimer = null; } window.scrollTo(0, 0); };
   const ref = p => S.fb.db.ref('assign/' + S.code + '/' + p);
   const fmtTime = ms => new Date(ms).toLocaleString('vi-VN');
 
@@ -51,6 +55,15 @@
     $('lbl-name').textContent = test ? 'Họ và tên (bắt buộc)' : 'Họ và tên (để thầy cô biết em đã luyện)';
     $('lbl-cls').textContent = test ? 'Lớp (bắt buộc)' : 'Lớp';
     $('info-practice-opts').classList.toggle('hidden', test);
+    const lm = lockLimit(), ln = $('info-lock-notice');
+    if (ln) {
+      ln.classList.toggle('hidden', !(test && lm > 0));
+      if (test && lm > 0 && $('info-lock-rule')) {
+        $('info-lock-rule').innerHTML = lm >= 99
+          ? 'Mọi lần thoát Toàn màn hình hoặc chuyển sang ứng dụng khác đều được <b>ghi nhận và báo cho giáo viên</b>.'
+          : `Nếu rời màn hình làm bài hoặc mở ứng dụng khác <b>quá ${lm} lần</b>, hệ thống sẽ <b>tự động thu bài ngay lập tức</b>.`;
+      }
+    }
     if (!test) {
       $('pr-mcq-wrap').classList.toggle('hidden', !c.mcq); $('pr-tf-wrap').classList.toggle('hidden', !c.tf);
       $('pr-mcq-n').textContent = c.mcq; $('pr-tf-n').textContent = c.tf; $('pr-mcq').checked = c.mcq > 0; $('pr-tf').checked = c.tf > 0; $('pr-n').value = '';
@@ -192,10 +205,104 @@
   }
   $('btn-again').onclick = () => { if (isTest()) return; showInfo(); };
 
+  /* ---------- CHẾ ĐỘ KHÓA ỨNG DỤNG KHÁC KHI THI ---------- */
+  function reqFullscreen() {
+    const el = document.documentElement;
+    const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (fn && !isFullscreen()) { try { const p = fn.call(el); if (p && p.catch) p.catch(() => { }); } catch (e) { } }
+  }
+  function exitFullscreen() {
+    const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    if (fn && isFullscreen()) { try { const p = fn.call(document); if (p && p.catch) p.catch(() => { }); } catch (e) { } }
+  }
+  function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement); }
+  function updateLockBadge() {
+    const b = $('te-lock-badge'), lm = lockLimit();
+    if (!b) return;
+    if (!S.lockOn || lm <= 0) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden');
+    const limTxt = lm >= 99 ? `${S.vio} lần rời` : `${S.vio}/${lm} lần rời`;
+    b.textContent = `🔒 Giám sát: ${limTxt}`;
+    b.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold border ' + (S.vio > 0 ? 'bg-rose-950 text-rose-300 border-rose-700/60' : 'bg-emerald-950 text-emerald-300 border-emerald-700/50');
+  }
+  function enableExamLock() {
+    const lm = lockLimit();
+    if (lm <= 0) { disableExamLock(); return; }
+    S.lockOn = true; S.lastVioAt = Date.now();
+    document.body.classList.add('exam-locked');
+    updateLockBadge();
+    reqFullscreen();
+  }
+  function disableExamLock() {
+    S.lockOn = false;
+    document.body.classList.remove('exam-locked');
+    if ($('lock-overlay')) $('lock-overlay').classList.add('hidden');
+    exitFullscreen();
+  }
+  function recordViolation(reason) {
+    if (!S.lockOn || S.submitted || S.busy2 || S.ignoreBlur) return;
+    const now = Date.now();
+    if (now - S.lastVioAt < 1200) return; // Tránh tính trùng khi blur + visibilitychange + fullscreenchange xảy ra cùng lúc
+    S.lastVioAt = now;
+    S.vio = (S.vio || 0) + 1;
+    try { localStorage.setItem('qm_vio_' + S.code + S.uid, String(S.vio)); } catch (e) { }
+    ref('subs/' + S.uid + '/att/a1/vio').set(S.vio).catch(() => { });
+    updateLockBadge();
+    QM.sound.wrong();
+    const lm = lockLimit();
+    if (lm > 0 && lm < 99 && S.vio >= lm) {
+      S.vauto = true;
+      if ($('lock-overlay')) $('lock-overlay').classList.add('hidden');
+      QM.toast(`Em đã rời màn hình thi ${S.vio}/${lm} lần. Hệ thống tự động thu bài!`, 'error');
+      submitTest(true, true);
+      return;
+    }
+    const ov = $('lock-overlay');
+    if (ov) {
+      $('lock-reason').textContent = reason || 'Hệ thống phát hiện em vừa rời khỏi màn hình bài kiểm tra hoặc chuyển sang ứng dụng khác.';
+      $('lock-count-txt').textContent = lm >= 99 ? `Số lần rời màn hình đã ghi nhận: ${S.vio}` : `Số lần vi phạm: ${S.vio} / ${lm}`;
+      $('lock-warn-txt').textContent = lm >= 99
+        ? 'Giáo viên sẽ thấy số lần rời màn hình của em trên bảng điểm.'
+        : `Còn ${Math.max(0, lm - S.vio)} lần nữa hệ thống sẽ TỰ ĐỘNG THU BÀI ngay lập tức!`;
+      ov.classList.remove('hidden');
+    }
+  }
+  if ($('btn-lock-resume')) {
+    $('btn-lock-resume').onclick = () => {
+      S.lastVioAt = Date.now();
+      reqFullscreen();
+      $('lock-overlay').classList.add('hidden');
+    };
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && S.lockOn && !S.submitted) recordViolation('Em vừa chuyển sang tab khác, thu nhỏ trình duyệt hoặc mở ứng dụng khác.');
+  });
+  window.addEventListener('blur', () => {
+    if (S.lockOn && !S.submitted && !S.ignoreBlur) recordViolation('Em vừa chuyển cửa sổ sang phần mềm/ứng dụng khác ngoài bài kiểm tra.');
+  });
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+    if (S.lockOn && !S.submitted && !isFullscreen()) recordViolation('Em vừa thoát khỏi chế độ Toàn màn hình khi đang làm bài kiểm tra.');
+  }));
+  // Khóa chuột phải, sao chép, cắt/dán và phím tắt mở công cụ khi đang làm bài kiểm tra
+  ['contextmenu', 'copy', 'cut', 'paste', 'dragstart'].forEach(ev => document.addEventListener(ev, e => {
+    if (S.lockOn && !S.submitted) { e.preventDefault(); QM.toast('Chế độ thi nghiêm túc: Đã khóa thao tác sao chép / chuột phải!', 'error'); }
+  }));
+  document.addEventListener('keydown', e => {
+    if (!S.lockOn || S.submitted) return;
+    const k = (e.key || '').toLowerCase();
+    if (e.key === 'F12' || e.key === 'PrintScreen' || (e.ctrlKey && ['c', 'x', 'v', 'u', 's', 'p', 'f', 'a', 'g', 'h'].includes(k)) || (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(k)) || (e.metaKey && ['c', 'x', 'v', 'u', 's', 'p', 'f', 'a'].includes(k))) {
+      e.preventDefault(); e.stopPropagation();
+      QM.toast('Chế độ thi nghiêm túc: Phím tắt này đã bị khóa!', 'error');
+    }
+  }, true);
+
   /* ---------- KIỂM TRA LẤY ĐIỂM ---------- */
   async function startTest() {
     const p = profile(); if (!p.name || !p.cls) return QM.toast('Em hãy nhập đầy đủ họ tên và lớp.', 'error');
-    if (!confirm(`Bắt đầu làm bài? Đồng hồ ${S.meta.timeLimit} phút sẽ chạy ngay và em chỉ được làm 1 lần.`)) return;
+    const lm = lockLimit();
+    const lockMsg = lm > 0 ? (lm >= 99 ? '\n\n🔒 Lưu ý: Hệ thống sẽ bật Toàn màn hình và ghi nhận mọi lần em rời màn hình thi.' : `\n\n🔒 Lưu ý: Hệ thống sẽ khóa Toàn màn hình. Nếu em thoát màn hình hoặc mở ứng dụng khác quá ${lm} lần, bài thi sẽ tự động bị thu!`) : '';
+    if (!confirm(`Bắt đầu làm bài? Đồng hồ ${S.meta.timeLimit} phút sẽ chạy ngay và em chỉ được làm 1 lần.${lockMsg}`)) return;
+    reqFullscreen();
     await ref('subs/' + S.uid).update({ name: p.name, cls: p.cls });
     await ref('subs/' + S.uid + '/att/a1').set({ st: QM.TS() });
     await resumeTest(false);
@@ -204,6 +311,8 @@
     const a1 = (await ref('subs/' + S.uid + '/att/a1').once('value')).val();
     if (!a1) throw new Error('Chưa bắt đầu được bài, hãy thử lại.');
     S.st = a1.st; S.ans = Object.assign({}, a1.a || {});
+    const savedVio = parseInt(localStorage.getItem('qm_vio_' + S.code + S.uid) || '0', 10) || 0;
+    S.vio = Math.max(a1.vio || 0, savedVio); S.vauto = !!a1.vauto;
     try { Object.assign(S.ans, JSON.parse(localStorage.getItem('qm_ans_' + S.code + S.uid) || '{}')); } catch (e) { }
     if (autoSubmit) { await submitTest(true); return; }
     // thứ tự câu hỏi (giữ nguyên khi tải lại trang)
@@ -218,6 +327,7 @@
     }).join('');
     paintTest(); show('test');
     $('hd-timer').classList.remove('hidden'); $('hd-timer').classList.add('flex');
+    enableExamLock();
     startTimer();
   }
   function paintTest() {
@@ -255,18 +365,25 @@
     };
     tick(); S.timer = setInterval(tick, 1000);
   }
-  async function submitTest(auto) {
+  async function submitTest(auto, byViolation) {
     if (S.submitted || S.busy2) return;
     if (!auto) {
       const left = S.qs.length - paintTest();
-      if (!confirm(left > 0 ? `Em còn ${left} câu chưa làm xong. Vẫn nộp bài?` : 'Nộp bài ngay bây giờ?')) return;
+      S.ignoreBlur = true;
+      const ok = confirm(left > 0 ? `Em còn ${left} câu chưa làm xong. Vẫn nộp bài?` : 'Nộp bài ngay bây giờ?');
+      setTimeout(() => { S.ignoreBlur = false; S.lastVioAt = Date.now(); }, 400);
+      if (!ok) return;
     }
     S.busy2 = true; clearTimeout(S.saveT); clearInterval(S.timer);
     try {
-      const upd = { sub: QM.TS() }; if (Object.keys(S.ans).length) upd.a = S.ans;
+      const upd = { sub: QM.TS(), vio: S.vio || 0 };
+      if (byViolation || S.vauto) upd.vauto = true;
+      if (Object.keys(S.ans).length) upd.a = S.ans;
       await ref('subs/' + S.uid + '/att/a1').update(upd);
-      S.submitted = true; try { localStorage.removeItem('qm_ans_' + S.code + S.uid); localStorage.removeItem('qm_ord_' + S.code + S.uid); } catch (e) { }
-      await loadKey(); showTestResult(S.ans);
+      S.submitted = true;
+      disableExamLock();
+      try { localStorage.removeItem('qm_ans_' + S.code + S.uid); localStorage.removeItem('qm_ord_' + S.code + S.uid); localStorage.removeItem('qm_vio_' + S.code + S.uid); } catch (e) { }
+      await loadKey(); showTestResult(S.ans, { st: S.st, sub: S.fb.now(), vio: S.vio || 0, vauto: !!(byViolation || S.vauto) });
     } catch (e) {
       QM.toast('Chưa nộp được bài: ' + QM.fbError(e) + ' — em kiểm tra mạng rồi bấm Nộp bài lại. Bài làm vẫn được lưu.', 'error');
       if (auto) { S.timer = null; }
@@ -275,21 +392,91 @@
   $('btn-submit').onclick = () => submitTest(false); $('btn-submit2').onclick = () => submitTest(false);
 
   async function openResultFromSaved() {
-    const a1 = (await ref('subs/' + S.uid + '/att/a1').once('value')).val() || {};
+    const [mSnap, a1Snap] = await Promise.all([ref('meta').once('value'), ref('subs/' + S.uid + '/att/a1').once('value')]);
+    if (mSnap.exists()) S.meta = mSnap.val();
+    const a1 = a1Snap.val() || {};
+    S.st = a1.st || S.st;
     S.submitted = true; showTestResult(a1.a || {}, a1);
   }
+  // Thời điểm hết thời gian làm bài của hệ thống (chỉ mở xem lại câu trả lời sau thời điểm này)
+  function getReviewUnlockAt(att) {
+    const m = S.meta || {};
+    if (m.status === 'closed' || m.reveal === 'immediate') return 0;
+    const st = (att && typeof att.st === 'number' && att.st) || S.st || 0;
+    const endByLimit = st ? st + (m.timeLimit || 0) * 60 * 1000 : 0;
+    const endByClose = m.closeAt || 0;
+    return Math.max(endByLimit, endByClose);
+  }
+  function fmtCountdown(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const p = n => String(n).padStart(2, '0');
+    return h > 0 ? `${p(h)}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+  }
+  function renderTestReview(ans, att) {
+    clearInterval(S.revTimer); S.revTimer = null;
+    const full = S.meta.reveal !== 'score';
+    if (!full) {
+      $('rs-note').textContent = 'Thầy cô chọn chỉ hiển thị điểm. Điểm chính thức do thầy cô xác nhận.';
+      $('rs-review').innerHTML = '';
+      return;
+    }
+    const unlockAt = getReviewUnlockAt(att), now = S.fb.now();
+    if (unlockAt > now) {
+      $('rs-note').textContent = 'Điểm tính theo thang 10. Chi tiết các câu trả lời đã làm sẽ mở sau khi hết thời gian làm bài.';
+      $('rs-review').innerHTML = `
+        <div class="bg-slate-950 p-5 sm:p-6 rounded-2xl border border-amber-700/50 text-center space-y-3">
+          <div class="text-4xl">⏳</div>
+          <h3 class="font-black text-base text-amber-300">Đang khóa xem lại các câu trả lời đã làm</h3>
+          <p class="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed">
+            Để đảm bảo công bằng và tránh việc học sinh nộp bài sớm đọc kết quả cho bạn đang làm bài, hệ thống chỉ mở xem lại các câu trả lời và đáp án khi <b>hết thời gian làm bài của hệ thống</b> (hoặc khi giáo viên đóng bài).
+          </p>
+          <div class="inline-block px-4 py-2.5 rounded-xl bg-amber-950/40 border border-amber-700/40">
+            <div class="text-[11px] uppercase tracking-wider font-bold text-slate-400">Thời gian chờ còn lại</div>
+            <div id="rev-countdown" class="font-mono font-black text-2xl text-yellow-300">${fmtCountdown((unlockAt - now) / 1000)}</div>
+            <div class="text-[11px] text-slate-400">Mở xem lại lúc: <b>${fmtTime(unlockAt)}</b></div>
+          </div>
+          <div><button id="btn-rev-recheck" class="btn btn-g text-xs">🔄 Kiểm tra lại (nếu thầy cô đã đóng bài)</button></div>
+        </div>`;
+      if ($('btn-rev-recheck')) {
+        $('btn-rev-recheck').onclick = async () => {
+          try {
+            const m = (await ref('meta').once('value')).val();
+            if (m) S.meta = m;
+            if (getReviewUnlockAt(att) <= S.fb.now()) renderTestReview(ans, att);
+            else QM.toast('Vẫn chưa hết thời gian làm bài của hệ thống. Em vui lòng đợi hết giờ nhé!', 'info');
+          } catch (e) { }
+        };
+      }
+      S.revTimer = setInterval(async () => {
+        const left = (getReviewUnlockAt(att) - S.fb.now()) / 1000;
+        if (left <= 0) {
+          clearInterval(S.revTimer); S.revTimer = null;
+          renderTestReview(ans, att);
+          QM.toast('Đã hết thời gian làm bài! Em có thể xem lại các câu trả lời và đáp án bên dưới.', 'success');
+          return;
+        }
+        const el = $('rev-countdown');
+        if (el) el.textContent = fmtCountdown(left);
+      }, 1000);
+      return;
+    }
+    $('rs-note').textContent = 'Điểm tính theo thang 10 (câu đúng/sai tính điểm từng phần). Điểm chính thức do thầy cô xác nhận.';
+    $('rs-review').innerHTML = '<h3 class="font-bold text-sm text-purple-300">Xem lại các câu trả lời đã làm &amp; đáp án</h3>' + S.qs.map((q, i) => reviewHtml(i, q, S.key[i] || {}, ans['q' + i], i + 1)).join('');
+  }
   function showTestResult(ans, att) {
-    const r = QM.scoreAssign(S.qs, S.key, ans, {}), full = S.meta.reveal !== 'score';
+    const r = QM.scoreAssign(S.qs, S.key, ans, {});
     $('rs-icon').textContent = r.score10 >= 8 ? '🏆' : r.score10 >= 5 ? '👍' : '💪';
-    $('rs-title').textContent = 'Em đã nộp bài!'; $('rs-score').textContent = fmt(r.score10) + ' / 10';
-    $('rs-detail').textContent = `Đúng hoàn toàn ${r.nOk}/${S.qs.length} câu`;
-    $('rs-note').textContent = full ? 'Điểm tính theo thang 10 (câu đúng/sai tính điểm từng phần). Điểm chính thức do thầy cô xác nhận.' : 'Thầy cô chọn không hiển thị đáp án. Điểm chính thức do thầy cô xác nhận.';
+    $('rs-title').textContent = (att && att.vauto) ? 'Bài thi đã bị thu tự động do rời màn hình!' : 'Em đã nộp bài!';
+    $('rs-score').textContent = fmt(r.score10) + ' / 10';
+    const vioCount = (att && att.vio !== undefined) ? att.vio : (S.vio || 0);
+    $('rs-detail').textContent = `Đúng hoàn toàn ${r.nOk}/${S.qs.length} câu` + (vioCount ? ` • Rời màn hình: ${vioCount} lần` : '');
     $('btn-again').classList.add('hidden');
-    $('rs-review').innerHTML = full ? '<h3 class="font-bold text-sm text-purple-300">Đáp án và giải thích</h3>' + S.qs.map((q, i) => reviewHtml(i, q, S.key[i] || {}, ans['q' + i], i + 1)).join('') : '';
+    renderTestReview(ans, att);
     show('result'); QM.sound.cheer();
   }
 
-  $('btn-home').onclick = () => { clearInterval(S.timer); show('entry'); };
+  $('btn-home').onclick = () => { clearInterval(S.timer); disableExamLock(); show('entry'); };
   $('in-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
   $('in-code').addEventListener('keydown', e => { if (e.key === 'Enter') enter(); });
   $('btn-enter').onclick = enter;

@@ -102,6 +102,36 @@
           }
         }
       }
+    },
+    "userAssign": {
+      "$username": {
+        ".read": "(auth != null && root.child('users/'+auth.uid+'/username').val() === $username && root.child('users/'+auth.uid+'/status').val() === 'active') || (auth != null && root.child('users/'+auth.uid+'/role').val() === 'admin' && root.child('users/'+auth.uid+'/status').val() === 'active')",
+        ".write": "(auth != null && root.child('users/'+auth.uid+'/username').val() === $username && root.child('users/'+auth.uid+'/status').val() === 'active') || (auth != null && root.child('users/'+auth.uid+'/role').val() === 'admin' && root.child('users/'+auth.uid+'/status').val() === 'active')"
+      }
+    },
+    "assign": {
+      "$code": {
+        ".write": "(auth != null && root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid) || (auth != null && root.child('users/'+auth.uid+'/role').val() === 'admin' && root.child('users/'+auth.uid+'/status').val() === 'active')",
+        "meta": {
+          ".read": "auth != null",
+          ".write": "(auth != null && root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid) || (auth != null && root.child('users/'+auth.uid+'/role').val() === 'admin' && root.child('users/'+auth.uid+'/status').val() === 'active') || (auth != null && root.child('users/'+auth.uid+'/status').val() === 'active' && !data.exists() && newData.child('ownerUid').val() === auth.uid)"
+        },
+        "q": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid"
+        },
+        "key": {
+          ".read": "auth != null && (root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid || root.child('assign/'+$code+'/meta/mode').val() === 'practice' || root.child('assign/'+$code+'/subs/'+auth.uid+'/att/a1/sub').exists())",
+          ".write": "auth != null && root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid"
+        },
+        "subs": {
+          ".read": "auth != null && (root.child('assign/'+$code+'/meta/ownerUid').val() === auth.uid || (root.child('users/'+auth.uid+'/role').val() === 'admin' && root.child('users/'+auth.uid+'/status').val() === 'active'))",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid"
+          }
+        }
+      }
     }
   }
 }

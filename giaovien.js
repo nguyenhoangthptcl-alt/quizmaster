@@ -623,7 +623,7 @@
   };
   $('btn-export').onclick = () => {
     const blob = new Blob([JSON.stringify(S.quiz, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'de_' + Date.now() + '.json'; a.click(); URL.revokeObjectURL(a.href);
+    QM.download(blob, 'de_' + Date.now() + '.json');
   };
   $('btn-import').onclick = () => $('file-import').click();
   $('file-import').addEventListener('change', e => {
@@ -718,8 +718,7 @@
           return;
         case 'dl': {
           const text = await bookText(b);
-          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-          a.download = (b.title || 'sgk').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.md'; a.click(); URL.revokeObjectURL(a.href); return;
+          QM.download(new Blob([text], { type: 'text/markdown;charset=utf-8' }), (b.title || 'sgk').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.md'); return;
         }
         case 'edit': {
           const text = await bookText(b);
@@ -779,7 +778,7 @@
   }
   $('mb-sample').onclick = () => {
     const sample = `# Tên sách - Lớp ...\n\n## PHẦN 1: Tên phần (không bắt buộc)\n\n### CHƯƠNG I: Tên chương thứ nhất\n- **Bài 1: Tên bài thứ nhất**\n  - Ý kiến thức 1: định nghĩa, công thức, số liệu...\n  - Ý kiến thức 2: ...\n- **Bài 2: Tên bài thứ hai**\n  - Nội dung bài 2...\n\n### CHƯƠNG II: Tên chương thứ hai\n- **Bài 3: Tên bài thứ ba**\n  - Nội dung bài 3...\n`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([sample], { type: 'text/markdown' })); a.download = 'mau-cau-truc-sgk.md'; a.click(); URL.revokeObjectURL(a.href);
+    QM.download(new Blob([sample], { type: 'text/markdown' }), 'mau-cau-truc-sgk.md');
   };
   $('mb-save').onclick = async () => {
     const title = $('mb-title').value.trim(), text = $('mb-text').value.trim(), subject = $('mb-subject').value, grade = $('mb-grade').value;
@@ -1030,15 +1029,30 @@
     });
     $('pd-table').innerHTML = list.map((s, i) => `<div class="px-4 py-2.5 flex items-center justify-between text-xs sm:text-sm"><div class="flex items-center gap-2"><span class="w-6 text-center font-bold text-slate-500">#${i + 1}</span><span>${esc(s.avatar || '')}</span><span class="font-bold">${esc(s.name || '')}</span></div><span class="text-slate-400 text-xs">${s.correct || 0}/${R.quiz.questions.length} đúng</span><span class="font-mono font-bold text-yellow-400">${(s.score || 0).toLocaleString()}</span></div>`).join('');
   }
-  $('btn-csv').onclick = () => {
-    const R = S.room, rows = [['Hạng', 'Tên', 'Điểm', 'Số câu đúng', 'Tổng số câu']];
-    sortedPlayers().filter(p => !p.bot).forEach((p, i) => rows.push([i + 1, p.name, p.score || 0, p.correct || 0, R.quiz.questions.length]));
-    const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'bang-diem-' + R.pin + '.csv'; a.click(); URL.revokeObjectURL(a.href);
-  };
-  $('btn-replay').onclick = async () => { const q = S.room.quiz; await closeRoom(true); openRoom(q); };
-  document.querySelectorAll('.btn-close-room').forEach(b => b.onclick = async () => { if (confirm('Đóng phòng thi? Học sinh sẽ bị thoát khỏi phòng.')) await closeRoom(false); });
+  function roomExportData() {
+    const R = S.room, n = R.quiz.questions.length;
+    const header = ['Hạng', 'Tên học sinh', 'Điểm phòng thi', 'Số câu đúng', 'Tổng số câu', 'Điểm quy đổi (thang 10)'];
+    const rows = sortedPlayers().filter(p => !p.bot).map((p, i) => [i + 1, p.name || '', p.score || 0, p.correct || 0, n, n ? Math.round((p.correct || 0) / n * 1000) / 100 : 0]);
+    return { R, header, rows, base: QM.safeFileName(`Bang diem phong thi - ${R.quiz.title || ''} - ${R.pin} - ${QM.stamp()}`) };
+  }
+  async function exportRoomExcel() {
+    const d = roomExportData();
+    if (!d.rows.length) { QM.toast('Phòng thi chưa có học sinh nào để xuất điểm.', 'error'); return false; }
+    try {
+      await QM.exportExcel({ fileName: d.base, sheetName: 'Phong thi ' + d.R.pin, title: 'BẢNG ĐIỂM PHÒNG THI: ' + (d.R.quiz.title || ''), info: [`Mã phòng: ${d.R.pin} • Số học sinh: ${d.rows.length} • Xuất lúc: ${new Date().toLocaleString('vi-VN')}`], header: d.header, rows: d.rows, decimals: [5] });
+      d.R.exported = true; QM.toast('Đã tải bảng điểm Excel về máy (thư mục Tải xuống).', 'success'); return true;
+    } catch (e) { QM.toast('Lỗi xuất Excel: ' + (e.message || e), 'error'); return false; }
+  }
+  $('btn-csv').onclick = exportRoomExcel;
+  $('btn-csv2').onclick = () => { const d = roomExportData(); if (!d.rows.length) return QM.toast('Phòng thi chưa có học sinh nào để xuất điểm.', 'error'); QM.exportCsv(d.header, d.rows, d.base); d.R.exported = true; };
+  // Nhắc tải bảng điểm trước khi đóng phòng (đóng phòng sẽ xóa dữ liệu trên Firebase)
+  async function remindExport() {
+    const R = S.room; if (!R || R.exported) return;
+    const has = Object.values(R.players || {}).some(p => !p.bot && (p.score || p.correct));
+    if (has && confirm('Thầy/cô chưa tải bảng điểm. Đóng phòng sẽ XÓA kết quả trên hệ thống.\n\nBấm OK để tải bảng điểm Excel trước khi đóng.')) await exportRoomExcel();
+  }
+  $('btn-replay').onclick = async () => { await remindExport(); const q = S.room.quiz; await closeRoom(true); openRoom(q); };
+  document.querySelectorAll('.btn-close-room').forEach(b => b.onclick = async () => { await remindExport(); if (confirm('Đóng phòng thi? Học sinh sẽ bị thoát khỏi phòng.')) await closeRoom(false); });
 
   async function closeRoom(silent) {
     const R = S.room; if (!R) return;
