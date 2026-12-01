@@ -10,9 +10,9 @@
   const pageUrl = code => { const u = new URL('luyentap.html', location.href); u.search = ''; u.hash = ''; u.searchParams.set('code', code); return u.href; };
 
   /* ---------- Nguồn câu hỏi ---------- */
-  let sources = [], extra = [];
+  let sources = [];
   function refreshSources() {
-    const a = app(); sources = [{ id: 'cur', label: '📝 Bộ đề đang soạn ở tab Tạo đề', quiz: a.getQuiz() }, ...extra];
+    const a = app(); sources = [{ id: 'cur', label: '📝 Bộ đề đang soạn ở tab Tạo đề', quiz: a.getQuiz() }];
     a.getLibrary().forEach(q => sources.push({ id: q.key, label: `${q.title} (${q.count || (q.questions || []).length} câu)`, quiz: q }));
     const cur = $('as-src').value;
     $('as-src').innerHTML = sources.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
@@ -60,7 +60,8 @@
         const c = Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
         if ((await db.ref(`assign/${c}/meta`).once('value')).exists()) continue;
         try {
-          await db.ref(`assign/${c}/meta`).set({ ownerUid: u.uid, ownerUsername: u.username, ownerName: u.displayName || u.username, title, subject: s.quiz.subject || '', grade: s.quiz.grade || '', mode, timeLimit: tl, openAt, closeAt, attempts: mode === 'test' ? 1 : 0, status: 'open', shuffle: $('as-shuffle').checked, reveal: $('as-reveal').value, nMcq: mcq.length, nTf: tf.length, createdAt: QM.TS() });
+          const lockMax = mode === 'test' ? parseInt(($('as-lock') && $('as-lock').value) || '3', 10) : 0;
+          await db.ref(`assign/${c}/meta`).set({ ownerUid: u.uid, ownerUsername: u.username, ownerName: u.displayName || u.username, title, subject: s.quiz.subject || '', grade: s.quiz.grade || '', mode, timeLimit: tl, openAt, closeAt, attempts: mode === 'test' ? 1 : 0, status: 'open', shuffle: $('as-shuffle').checked, reveal: $('as-reveal').value, lockMax, nMcq: mcq.length, nTf: tf.length, createdAt: QM.TS() });
           code = c;
         } catch (e) { if (i === 11) throw e; }
       }
@@ -129,21 +130,23 @@
         const used = test ? scored[0] : best;
         const dur = used.at.sub && used.at.st ? (used.at.sub - used.at.st) / 60000 : null;
         let note = '';
+        const vio = (used.at && used.at.vio) || 0;
         if (test) {
-          if (!used.at.sub) note = 'Chưa nộp (tính theo phần đã lưu)';
+          if (used.at.vauto) note = 'Bị thu bài do rời màn hình thi quá số lần cho phép';
+          else if (!used.at.sub) note = 'Chưa nộp (tính theo phần đã lưu)';
           else if (tl && used.at.sub - used.at.st > tl + 45000) note = 'Nộp quá giờ';
         }
-        rows.push({ uid, name: si.name || '(chưa nhập tên)', cls: si.cls || '', attempts: atts.length, score: used.r.score10, dur, last: used.at.sub || used.at.st, note });
+        rows.push({ uid, name: si.name || '(chưa nhập tên)', cls: si.cls || '', attempts: atts.length, score: used.r.score10, nOk: used.r.nOk, dur, last: used.at.sub || used.at.st, vio, note });
         used.r.detail.forEach((d, i) => { if (!d) return; itemStat[i].n++; itemStat[i].sum += d.type === 'tf' ? d.f : (d.ok ? 1 : 0); });
       });
       rows.sort((x, y) => y.score - x.score || x.name.localeCompare(y.name));
-      A.rows = rows;
+      A.rows = rows; A.nQ = qs.length;
       $('as-res-title').textContent = `Kết quả: ${meta.title || code} (${test ? 'kiểm tra' : 'tự luyện'}, mã ${code})`;
       const sc = rows.map(r => r.score), avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0;
       const card = (l, v) => `<div class="rounded-xl bg-slate-900 border border-slate-800 p-2"><div class="text-slate-400">${l}</div><div class="text-lg font-black text-white">${v}</div></div>`;
       $('as-res-sum').innerHTML = card('Số học sinh', rows.length) + card('Điểm trung bình', sc.length ? fmt(avg) : '-') + card('Cao nhất', sc.length ? fmt(Math.max(...sc)) : '-') + card('Thấp nhất', sc.length ? fmt(Math.min(...sc)) : '-') + card('Từ 5 điểm trở lên', sc.length ? Math.round(sc.filter(x => x >= 5).length / sc.length * 100) + '%' : '-');
-      $('as-res-table').querySelector('thead').innerHTML = `<tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>${test ? 'Điểm' : 'Điểm tốt nhất'}</th><th>Số lần làm</th><th>${test ? 'Thời gian (phút)' : 'Lần cuối'}</th><th>Ghi chú</th></tr>`;
-      $('as-res-table').querySelector('tbody').innerHTML = rows.length ? rows.map((r, i) => `<tr><td>${i + 1}</td><td class="font-bold">${esc(r.name)}</td><td>${esc(r.cls)}</td><td class="font-mono font-bold text-yellow-300">${fmt(r.score)}</td><td>${r.attempts}</td><td>${test ? (r.dur === null ? '-' : fmt(r.dur)) : (r.last ? new Date(r.last).toLocaleString('vi-VN') : '')}</td><td class="${r.note ? 'text-amber-300' : ''}">${esc(r.note)}</td></tr>`).join('') : '<tr><td colspan="7" class="text-slate-500 italic">Chưa có học sinh nào làm bài.</td></tr>';
+      $('as-res-table').querySelector('thead').innerHTML = `<tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>${test ? 'Điểm' : 'Điểm tốt nhất'}</th><th>Số lần làm</th><th>${test ? 'Thời gian (phút)' : 'Lần cuối'}</th>${test ? '<th>Rời màn hình</th>' : ''}<th>Ghi chú</th></tr>`;
+      $('as-res-table').querySelector('tbody').innerHTML = rows.length ? rows.map((r, i) => `<tr><td>${i + 1}</td><td class="font-bold">${esc(r.name)}</td><td>${esc(r.cls)}</td><td class="font-mono font-bold text-yellow-300">${fmt(r.score)}</td><td>${r.attempts}</td><td>${test ? (r.dur === null ? '-' : fmt(r.dur)) : (r.last ? new Date(r.last).toLocaleString('vi-VN') : '')}</td>${test ? `<td class="${r.vio ? 'text-rose-300 font-bold' : 'text-slate-500'}">${r.vio ? '⚠️ ' + r.vio + ' lần' : '0'}</td>` : ''}<td class="${r.note ? 'text-amber-300' : ''}">${esc(r.note)}</td></tr>`).join('') : `<tr><td colspan="${test ? 8 : 7}" class="text-slate-500 italic">Chưa có học sinh nào làm bài.</td></tr>`;
       $('as-res-items').innerHTML = qs.map((q, i) => {
         const st = itemStat[i], p = st.n ? Math.round(st.sum / st.n * 100) : 0;
         return `<div class="flex items-center gap-2"><span class="w-14 shrink-0 text-slate-400">Câu ${i + 1}${q.t === 'tf' ? ' (Đ/S)' : ''}</span><div class="flex-1 bg-slate-800 h-2 rounded-full overflow-hidden"><div class="h-full ${p < 40 ? 'bg-rose-500' : p < 70 ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${p}%"></div></div><span class="w-10 text-right font-mono">${st.n ? p + '%' : '-'}</span></div>`;
@@ -152,12 +155,39 @@
   }
   $('as-res-refresh').onclick = () => A.cur && showResults(A.cur);
   $('as-res-close').onclick = () => $('as-res-card').classList.add('hidden');
-  $('as-res-csv').onclick = () => {
-    if (!A.rows.length) return QM.toast('Chưa có dữ liệu.', 'error');
-    const rows = [['STT', 'Họ tên', 'Lớp', 'Điểm', 'Số lần làm', 'Thời gian (phút)', 'Ghi chú']];
-    A.rows.forEach((r, i) => rows.push([i + 1, r.name, r.cls, String(r.score).replace('.', ','), r.attempts, r.dur === null ? '' : fmt(r.dur), r.note]));
-    const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'bang-diem-' + A.cur + '.csv'; a.click(); URL.revokeObjectURL(a.href);
+  function exportData() {
+    const meta = A.meta || {}, test = meta.mode === 'test', r2 = n => Math.round(n * 100) / 100;
+    const header = ['STT', 'Họ và tên', 'Lớp', test ? 'Điểm (thang 10)' : 'Điểm tốt nhất', 'Số câu đúng hoàn toàn', 'Tổng số câu', 'Số lần làm', 'Thời gian làm (phút)', 'Thời điểm nộp'];
+    if (test) header.push('Số lần rời màn hình');
+    header.push('Ghi chú');
+    const rows = A.rows.map((r, i) => {
+      const row = [i + 1, r.name, r.cls, r2(r.score), r.nOk || 0, A.nQ || 0, r.attempts, r.dur === null ? '' : r2(r.dur), r.last ? new Date(r.last).toLocaleString('vi-VN') : ''];
+      if (test) row.push(r.vio || 0);
+      row.push(r.note || '');
+      return row;
+    });
+    const base = QM.safeFileName(`Bang diem - ${meta.title || A.cur} - ${A.cur} - ${QM.stamp()}`);
+    return { meta, test, header, rows, base };
+  }
+  $('as-res-csv').onclick = async () => {
+    if (!A.rows.length) return QM.toast('Chưa có học sinh nào làm bài để xuất điểm.', 'error');
+    const d = exportData(), sc = A.rows.map(r => r.score), avg = sc.reduce((a, b) => a + b, 0) / sc.length;
+    const btn = $('as-res-csv'); btn.disabled = true;
+    try {
+      await QM.exportExcel({
+        fileName: d.base, sheetName: 'Bang diem',
+        title: 'BẢNG ĐIỂM: ' + (d.meta.title || A.cur),
+        info: [`Mã bài: ${A.cur} • Hình thức: ${d.test ? 'Kiểm tra lấy điểm (' + (d.meta.timeLimit || 0) + ' phút)' : 'Tự luyện'} • Giáo viên: ${d.meta.ownerName || ''}`,
+          `Số học sinh: ${sc.length} • Điểm TB: ${fmt(avg)} • Cao nhất: ${fmt(Math.max(...sc))} • Thấp nhất: ${fmt(Math.min(...sc))} • Xuất lúc: ${new Date().toLocaleString('vi-VN')}`],
+        header: d.header, rows: d.rows, decimals: [3, 7]
+      });
+      QM.toast('Đã tải bảng điểm Excel về máy (thư mục Tải xuống).', 'success');
+    } catch (e) { QM.toast('Lỗi xuất Excel: ' + (e.message || e), 'error'); }
+    finally { btn.disabled = false; }
+  };
+  $('as-res-csv2').onclick = () => {
+    if (!A.rows.length) return QM.toast('Chưa có học sinh nào làm bài để xuất điểm.', 'error');
+    const d = exportData(); QM.exportCsv(d.header, d.rows, d.base);
   };
 
   function init() {
@@ -165,14 +195,5 @@
     const a = app();
     a.db().ref('userAssign/' + a.user().username).on('value', s => { A.list = s.val() || {}; renderList(); }, e => QM.toast(QM.fbError(e), 'error'));
   }
-  // Nhận các mã đề từ tab "Đề theo ma trận" và chọn sẵn một mã
-  function addSources(list, selectId) {
-    extra = list;
-    app().setView('assign');
-    refreshSources();
-    if (selectId && sources.some(s => s.id === selectId)) { $('as-src').value = selectId; $('as-title').dataset.edited = ''; onSrc(); }
-    $('as-created').classList.add('hidden');
-    $('as-src').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-  window.QMAssign = { onShow() { init(); refreshSources(); }, addSources, _A: A };
+  window.QMAssign = { onShow() { init(); refreshSources(); }, _A: A };
 })();

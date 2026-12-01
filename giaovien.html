@@ -30,6 +30,8 @@
     th { text-align: left; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: #94a3b8; padding: .5rem .6rem; }
     td { padding: .5rem .6rem; font-size: .8rem; border-top: 1px solid #1e293b; vertical-align: middle; }
   </style>
+  <link rel="stylesheet" href="theme.css">
+  <script src="theme.js"></script>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col antialiased">
 
@@ -43,15 +45,17 @@
         </div>
       </div>
       <nav id="main-nav" class="hidden items-center gap-1 overflow-x-auto">
-        <button class="navtab" data-view="create">✨ Tạo đề</button>
-        <button class="navtab" data-view="exam">📝 Đề theo ma trận</button>
-        <button class="navtab" data-view="assign">🏠 Giao bài (luyện tập / kiểm tra)</button>
+        <button class="navtab" data-view="create">✨ Tạo Quiz</button>
+        <button class="navtab" data-view="exam">📝 Soạn đề</button>
+        <button class="navtab" data-view="assign">🏠 Giao bài</button>
         <button class="navtab" data-view="library">📚 Đề của tôi</button>
         <button class="navtab" data-view="room">🏆 Phòng thi</button>
         <button class="navtab" data-view="books">📖 Tài liệu SGK</button>
         <button class="navtab" data-view="settings">⚙️ Cài đặt</button>
-        <button class="navtab hidden" id="nav-admin" data-view="admin">🛡️ Quản lý tài khoản</button>
+        <button class="navtab hidden" id="nav-admin" data-view="admin">🛡️ Quản lý</button>
       </nav>
+      <div class="flex items-center gap-2 shrink-0">
+      <button type="button" data-theme-toggle class="theme-toggle" title="Đổi giao diện Sáng/Tối">☀️</button>
       <div id="user-chip" class="hidden items-center gap-2 shrink-0">
         <div class="text-right leading-tight hidden sm:block">
           <div class="text-xs font-bold text-white" id="chip-name"></div>
@@ -59,6 +63,7 @@
         </div>
         <button id="btn-sound" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700" title="Âm thanh"><span id="sound-icon">🔊</span></button>
         <button id="btn-logout" class="btn btn-g">Đăng xuất</button>
+      </div>
       </div>
     </div>
   </header>
@@ -160,9 +165,9 @@
           <div><label class="lbl">Tên bài kiểm tra</label><input id="ai-topic" class="inp" placeholder="Tự điền theo phạm vi, có thể sửa"></div>
 
           <div class="grid grid-cols-3 gap-3">
-            <div><label class="lbl">Nhiều lựa chọn (0-60)</label>
+            <div><label class="lbl">Nhiều lựa chọn</label>
               <input id="ai-count" type="number" min="0" max="60" step="1" value="10" inputmode="numeric" class="inp"></div>
-            <div><label class="lbl">Đúng/sai (0-20)</label>
+            <div><label class="lbl">Đúng/sai</label>
               <input id="ai-count-tf" type="number" min="0" max="20" step="1" value="0" inputmode="numeric" class="inp"></div>
             <div><label class="lbl">Mức độ</label>
               <select id="ai-diff" class="inp"><option value="Hỗn hợp (Nhận biết đến Vận dụng)">Hỗn hợp</option><option value="Nhận biết - Thông hiểu">Cơ bản</option><option value="Vận dụng - Nâng cao">Nâng cao</option></select></div>
@@ -283,7 +288,7 @@
         <div class="card p-5 space-y-4 hidden" id="ex-result-card">
           <div id="ex-step4" class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold flex items-center gap-2"><span class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm">4</span>Kết quả: tải đề và đáp án</h3>
-            <div class="flex flex-wrap gap-2"><button id="ex-btn-assign-all" class="btn btn-p">🏠 Giao bài cho học sinh</button><button id="ex-btn-zip" class="btn btn-ok">📦 Tải tất cả (ZIP)</button></div>
+            <button id="ex-btn-zip" class="btn btn-ok">📦 Tải tất cả (ZIP)</button>
           </div>
           <p class="text-[11px] text-slate-400">Thầy/cô nên đọc rà soát nội dung trước khi in. File Word có thể chỉnh sửa tự do.</p>
           <div id="ex-results" class="space-y-3"></div>
@@ -321,7 +326,23 @@
                 <div><label class="lbl">Đóng lúc (tùy chọn)</label><input id="as-close" type="datetime-local" class="inp"></div>
               </div>
               <div><label class="lbl">Sau khi nộp bài, học sinh được xem</label>
-                <select id="as-reveal" class="inp"><option value="full">Điểm + đáp án đúng và giải thích</option><option value="score">Chỉ xem điểm</option></select></div>
+                <select id="as-reveal" class="inp">
+                  <option value="full" selected>Điểm + xem lại câu đã làm &amp; đáp án (chỉ mở khi hết thời gian làm bài)</option>
+                  <option value="score">Chỉ xem điểm (không xem lại câu hỏi &amp; đáp án)</option>
+                  <option value="immediate">Điểm + xem lại câu đã làm &amp; đáp án ngay sau khi nộp</option>
+                </select>
+                <p class="text-[11px] text-slate-400 mt-1">Mặc định: Học sinh nộp bài sớm chỉ thấy điểm, phải đợi hết thời gian làm bài của hệ thống (hoặc khi giáo viên đóng bài) mới xem được các câu trả lời đã làm để tránh đọc đáp án cho bạn đang thi.</p>
+              </div>
+              <div><label class="lbl">🔒 Chế độ khóa ứng dụng khác (chống gian lận khi kiểm tra)</label>
+                <select id="as-lock" class="inp">
+                  <option value="3" selected>Bật: Khóa toàn màn hình + thu bài nếu rời quá 3 lần (Khuyên dùng)</option>
+                  <option value="5">Bật: Khóa toàn màn hình + thu bài nếu rời quá 5 lần</option>
+                  <option value="1">Bật nghiêm ngặt: Thu bài ngay nếu rời màn hình 1 lần</option>
+                  <option value="99">Chỉ cảnh báo &amp; ghi nhận số lần rời màn hình (không tự thu bài)</option>
+                  <option value="0">Tắt chế độ khóa màn hình</option>
+                </select>
+                <p class="text-[11px] text-slate-400 mt-1">Khi bật: học sinh bắt buộc ở chế độ Toàn màn hình, khóa copy/chuột phải/phím tắt; chuyển sang Zalo/Google/ứng dụng khác sẽ bị cảnh báo và tự thu bài.</p>
+              </div>
             </div>
           </div>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-shuffle" checked class="accent-purple-500"> Đảo thứ tự câu hỏi cho mỗi học sinh</label>
@@ -341,7 +362,7 @@
         <div id="as-res-card" class="card p-5 space-y-4 hidden">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold" id="as-res-title">Kết quả</h3>
-            <div class="flex gap-2"><button id="as-res-csv" class="btn btn-ok">📊 Tải bảng điểm (CSV)</button><button id="as-res-refresh" class="btn btn-g">🔄 Tải lại</button><button id="as-res-close" class="btn btn-g">Đóng</button></div>
+            <div class="flex flex-wrap gap-2"><button id="as-res-csv" class="btn btn-ok disabled:opacity-60">📊 Xuất Excel (.xlsx)</button><button id="as-res-csv2" class="btn btn-g" title="Tải dạng CSV">CSV</button><button id="as-res-refresh" class="btn btn-g">🔄 Tải lại</button><button id="as-res-close" class="btn btn-g">Đóng</button></div>
           </div>
           <div id="as-res-sum" class="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs"></div>
           <div class="overflow-x-auto"><table class="w-full" id="as-res-table"><thead></thead><tbody></tbody></table></div>
@@ -439,7 +460,8 @@
           </div>
           <div class="max-w-xl mx-auto text-left"><h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Bảng điểm toàn lớp</h4><div id="pd-table" class="bg-slate-900 rounded-xl border border-slate-800 divide-y divide-slate-800 text-sm"></div></div>
           <div class="flex flex-wrap items-center justify-center gap-3">
-            <button id="btn-csv" class="btn btn-ok py-3">📊 Tải bảng điểm (CSV)</button>
+            <button id="btn-csv" class="btn btn-ok py-3">📊 Xuất bảng điểm Excel</button>
+            <button id="btn-csv2" class="btn btn-g py-3" title="Tải dạng CSV">CSV</button>
             <button id="btn-replay" class="btn btn-p py-3">🔄 Tổ chức lại (mã mới)</button>
             <button class="btn btn-r py-3 btn-close-room">Đóng phòng</button>
           </div>

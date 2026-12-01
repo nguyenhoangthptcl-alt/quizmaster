@@ -404,8 +404,7 @@ CHỈ trả về JSON hợp lệ:
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ok" data-ex="de" data-i="${i}">⬇️ Đề (Word)</button>
             <button class="btn btn-p" data-ex="key" data-i="${i}">⬇️ Đáp án + HD chấm (Word)</button>
-            <button class="btn btn-ok" data-ex="assign" data-i="${i}" title="Giao đề này cho học sinh luyện tập / kiểm tra ở nhà">🏠 Giao bài cho học sinh</button>
-            <button class="btn btn-g" data-ex="live" data-i="${i}" title="Đưa đề sang tab Tạo đề (mở phòng thi trực tiếp với Phần I)">📤 Sang tab Tạo đề</button>
+            <button class="btn btn-g" data-ex="live" data-i="${i}" title="Đưa đề sang tab Tạo đề để giao bài / mở phòng thi">📤 Giao bài / phòng thi</button>
           </div></div>
         ${ex.warnings.length ? `<div class="text-xs text-amber-300 bg-amber-950/40 border border-amber-700/40 rounded-lg p-2">⚠️ ${ex.warnings.map(esc).join(' ')}</div>` : ''}
         <details><summary class="cursor-pointer text-xs font-semibold text-slate-300 select-none">👁 Xem trước nội dung đề và đáp án</summary><div class="mt-3 space-y-3 text-sm">${previewHtml(ex)}</div></details>
@@ -583,21 +582,6 @@ CHỈ trả về JSON hợp lệ:
   function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
   const fname = (kind, ex) => `${kind}_${(E.result.meta.mon || 'KT').replace(/[^\p{L}\p{N}]+/gu, '')}_MaDe_${String(ex.code).replace(/[^\w-]+/g, '')}.docx`;
 
-  // Chuyển một mã đề thành bộ câu hỏi (Phần I: nhiều lựa chọn, Phần II: đúng/sai)
-  function toQuiz(ex) {
-    const m = E.result.meta || {};
-    const questions = ex.p1.map(q => ({ question: q.cauHoi, options: q.phuongAn.slice(), answer: q.dapAn, explanation: q.giaiThich }))
-      .concat(ex.p2.map(c => ({ type: 'tf', question: c.dan, statements: c.y.map(y => ({ text: y.noiDung, answer: !!y.dung, explanation: y.giaiThich || '' })), explanation: '' })));
-    return { title: `${m.kyThi || 'Đề kiểm tra'} - Mã ${ex.code}`, subject: m.mon || '', grade: m.lop ? 'Lớp ' + m.lop : '', scopeLabel: 'Đề theo ma trận', questions };
-  }
-  // Gửi sang tab Giao bài: tất cả mã đề đều có sẵn trong danh sách nguồn, mã được bấm được chọn sẵn
-  function goAssign(ex) {
-    const list = E.exams.map(x => ({ id: 'ex:' + x.code, label: '📋 Đề theo ma trận - Mã ' + x.code, quiz: toQuiz(x) })).filter(s => s.quiz.questions.length);
-    if (!list.length) return QM.toast('Chưa có câu hỏi để giao.', 'error');
-    if (!window.QMAssign) return QM.toast('Thiếu module Giao bài (assign.js).', 'error');
-    window.QMAssign.addSources(list, 'ex:' + ex.code);
-    QM.toast(`Đã đưa mã đề ${ex.code} sang tab Giao bài. Thầy/cô chọn hình thức và bấm tạo link.`, 'success');
-  }
   $('ex-results').addEventListener('click', async e => {
     const b = e.target.closest('[data-ex]'); if (!b) return;
     const ex = E.exams[parseInt(b.dataset.i, 10)]; if (!ex) return;
@@ -605,13 +589,15 @@ CHỈ trả về JSON hợp lệ:
       if (b.dataset.ex === 'de') save(await examBlob(ex), fname('De', ex));
       else if (b.dataset.ex === 'key') save(await keyBlob(ex), fname('DapAn', ex));
       else if (b.dataset.ex === 'live') {
-        const qz = toQuiz(ex); if (!qz.questions.length) return QM.toast('Mã đề này chưa có câu hỏi.', 'error');
-        const a = app(); a.setQuiz(qz); a.setTopic(qz.title); a.setView('create');
-        QM.toast('Đã đưa đề sang tab Tạo đề. Thầy/cô có thể mở phòng thi (Phần I) hoặc dùng tab Giao bài.', 'success');
-      } else if (b.dataset.ex === 'assign') goAssign(ex);
+        const qs = ex.p1.map(q => ({ question: q.cauHoi, options: q.phuongAn.slice(), answer: q.dapAn, explanation: q.giaiThich }))
+          .concat(ex.p2.map(c => ({ type: 'tf', question: c.dan, statements: c.y.map(y => ({ text: y.noiDung, answer: !!y.dung, explanation: y.giaiThich || '' })), explanation: '' })));
+        if (!qs.length) return QM.toast('Mã đề này chưa có câu hỏi.', 'error');
+        const a = app(); a.setQuiz({ title: `${E.result.meta.kyThi || 'Đề kiểm tra'} - Mã ${ex.code}`, subject: E.result.meta.mon || '', grade: E.result.meta.lop ? 'Lớp ' + E.result.meta.lop : '', scopeLabel: 'Đề theo ma trận', questions: qs });
+        a.setTopic(`${E.result.meta.kyThi || 'Đề kiểm tra'} - Mã ${ex.code}`); a.setView('create');
+        QM.toast('Đã đưa đề sang tab Tạo đề. Thầy/cô có thể mở phòng thi (Phần I) hoặc vào tab Giao bài để giao cả Phần I và Phần II cho học sinh làm ở nhà.', 'success');
+      }
     } catch (err) { QM.toast(err.message, 'error'); }
   });
-  $('ex-btn-assign-all').onclick = () => { if (E.exams.length) goAssign(E.exams[0]); };
   $('ex-btn-zip').onclick = async () => {
     if (!E.exams.length) return;
     if (!window.JSZip) return QM.toast('Thiếu thư viện nén (vendor/jszip.min.js).', 'error');
