@@ -135,6 +135,9 @@
     $('nav-admin').classList.toggle('hidden', !isAdmin());
     fillSelect($('ai-subject'), SUBJECTS, localStorage.getItem('qm_subj') || 'Công nghệ');
     fillSelect($('ai-grade'), GRADES, localStorage.getItem('qm_grade') || 'Lớp 10');
+    const savedDiff = localStorage.getItem('qm_diff');
+    if (savedDiff && DIFF_INFO[savedDiff]) $('ai-diff').value = savedDiff;
+    updateDiffDesc();
     fillSelect($('mb-subject'), SUBJECTS); fillSelect($('mb-grade'), GRADES);
     await Promise.all([loadStaticBooks(), loadPrivate()]);
     // Tài liệu dùng chung & thư viện đề
@@ -311,6 +314,103 @@
   }
 
   /* ======================= SINH ĐỀ BẰNG AI ======================= */
+  const LEVEL_NAMES = ['Nhận biết', 'Thông hiểu', 'Vận dụng'];
+  const DIFF_INFO = {
+    hon_hop: {
+      label: 'Hỗn hợp (Nhận biết 40% - Thông hiểu 30% - Vận dụng 30%)',
+      hint: '🎯 <b>Hỗn hợp:</b> Kết hợp Nhận biết (40%) – Thông hiểu (30%) – Vận dụng (30%).'
+    },
+    nhan_biet: {
+      name: 'Nhận biết',
+      desc: 'Nhớ, nhận ra thông tin, khái niệm, đặc điểm hoặc chi tiết trực tiếp trong nội dung đã học/ngữ liệu.',
+      hint: '🎯 <b>Nhận biết:</b> Nhớ, nhận ra thông tin, khái niệm, đặc điểm hoặc chi tiết trực tiếp trong nội dung đã học/ngữ liệu.'
+    },
+    thong_hieu: {
+      name: 'Thông hiểu',
+      desc: 'Giải thích, đối chiếu, diễn đạt lại hoặc khái quát ý nghĩa cốt lõi của kiến thức và ngữ liệu.',
+      hint: '🎯 <b>Thông hiểu:</b> Giải thích, đối chiếu, diễn đạt lại hoặc khái quát ý nghĩa cốt lõi của kiến thức và ngữ liệu.'
+    },
+    van_dung: {
+      name: 'Vận dụng',
+      desc: 'Sử dụng kiến thức, kỹ năng để giải quyết vấn đề thực tiễn, phân tích sâu hoặc xử lý tình huống mới phù hợp yêu cầu cần đạt.',
+      hint: '🎯 <b>Vận dụng:</b> Sử dụng kiến thức, kỹ năng để giải quyết vấn đề thực tiễn, phân tích sâu hoặc xử lý tình huống mới phù hợp yêu cầu cần đạt.'
+    }
+  };
+  function updateDiffDesc() {
+    const el = $('ai-diff-desc'); if (!el) return;
+    const info = DIFF_INFO[$('ai-diff').value] || DIFF_INFO.hon_hop;
+    el.innerHTML = info.hint;
+  }
+  $('ai-diff').addEventListener('change', () => {
+    try { localStorage.setItem('qm_diff', $('ai-diff').value); } catch (e) { }
+    updateDiffDesc();
+  });
+
+  function normLevel(v, fallback) {
+    const s = String(v || '').trim().toLowerCase();
+    if (/^(nb|nhận\s*biết|nhan\s*biet|biết|biet|1)$/i.test(s) || s.includes('nhận biết') || s.includes('nhan biet')) return 'Nhận biết';
+    if (/^(th|thông\s*hiểu|thong\s*hieu|hiểu|hieu|2)$/i.test(s) || s.includes('thông hiểu') || s.includes('thong hieu')) return 'Thông hiểu';
+    if (/^(vd|vdc|vận\s*dụng|van\s*dung|3|4)$/i.test(s) || s.includes('vận dụng') || s.includes('van dung')) return 'Vận dụng';
+    return fallback || '';
+  }
+  // Chia tổng số câu/ý theo đúng tỉ lệ 40% Nhận biết - 30% Thông hiểu - 30% Vận dụng
+  function splitMixedLevels(total) {
+    const weights = [0.4, 0.3, 0.3];
+    const raw = weights.map(w => total * w), base = raw.map(x => Math.floor(x));
+    let rem = total - (base[0] + base[1] + base[2]);
+    const order = [0, 1, 2].sort((a, b) => (raw[b] - base[b]) - (raw[a] - base[a]) || a - b);
+    for (let i = 0; i < rem; i++) base[order[i]]++;
+    return { 'Nhận biết': base[0], 'Thông hiểu': base[1], 'Vận dụng': base[2] };
+  }
+  function allocLevelBatch(targetFull, gotItems, need, getItemLevels) {
+    const have = { 'Nhận biết': 0, 'Thông hiểu': 0, 'Vận dụng': 0 };
+    gotItems.forEach(item => getItemLevels(item).forEach(lv => { if (have[lv] !== undefined) have[lv]++; }));
+    const def = {}; let sum = 0;
+    LEVEL_NAMES.forEach(k => { const d = Math.max(0, (targetFull[k] || 0) - have[k]); def[k] = d; sum += d; });
+    if (sum <= 0) return splitMixedLevels(need);
+    if (sum > need) {
+      const raw = LEVEL_NAMES.map(k => (def[k] / sum) * need), base = raw.map(x => Math.floor(x));
+      let rem = need - (base[0] + base[1] + base[2]);
+      const ord = [0, 1, 2].sort((a, b) => (raw[b] - base[b]) - (raw[a] - base[a]) || a - b);
+      for (let i = 0; i < rem; i++) base[ord[i]]++;
+      return { 'Nhận biết': base[0], 'Thông hiểu': base[1], 'Vận dụng': base[2] };
+    }
+    if (sum < need) {
+      const extra = splitMixedLevels(need - sum);
+      LEVEL_NAMES.forEach(k => { def[k] += extra[k]; });
+    }
+    return def;
+  }
+  function diffRuleLines(diffKey, lvQuotas, isTfMode, count) {
+    const single = DIFF_INFO[diffKey] && DIFF_INFO[diffKey].name ? DIFF_INFO[diffKey] : null;
+    if (single) {
+      return isTfMode ? [
+        `4. MỨC ĐỘ NHẬN THỨC (theo quy định Bộ GD&ĐT) — Mức "${single.name}":`,
+        `   - Định nghĩa mức ${single.name}: ${single.desc}`,
+        `   - TẤT CẢ các ý a), b), c), d) của ${count} câu đều PHẢI soạn đúng ở mức "${single.name}" (không ra lệch sang mức khác) và mỗi ý gắn trường "level": "${single.name}".`
+      ] : [
+        `4. MỨC ĐỘ NHẬN THỨC (theo quy định Bộ GD&ĐT) — Mức "${single.name}":`,
+        `   - Định nghĩa mức ${single.name}: ${single.desc}`,
+        `   - TẤT CẢ ${count} câu hỏi đều PHẢI soạn đúng ở mức "${single.name}" (không ra lệch sang mức khác) và mỗi câu gắn trường "level": "${single.name}".`
+      ];
+    }
+    const q = lvQuotas || splitMixedLevels(isTfMode ? count * 4 : count);
+    const unit = isTfMode ? 'ý' : 'câu';
+    const dist = LEVEL_NAMES.filter(k => q[k] > 0).map(k => `${k}: ${q[k]} ${unit}`).join('; ');
+    const lines = [
+      '4. MỨC ĐỘ NHẬN THỨC — HỖN HỢP theo quy định Bộ GD&ĐT (Nhận biết 40% – Thông hiểu 30% – Vận dụng 30%):',
+      `   • Nhận biết: ${DIFF_INFO.nhan_biet.desc}`,
+      `   • Thông hiểu: ${DIFF_INFO.thong_hieu.desc}`,
+      `   • Vận dụng: ${DIFF_INFO.van_dung.desc}`
+    ];
+    if (isTfMode) {
+      lines.push(`   - Phân bổ bắt buộc trên tổng ${count * 4} ý của ${count} câu trong lượt này: ${dist}. Trong mỗi câu, sắp xếp 4 ý a) → d) theo mức độ nhận thức từ thấp đến cao (Nhận biết → Thông hiểu → Vận dụng). Mỗi ý PHẢI có trường "level" ghi đúng một trong 3 giá trị: "Nhận biết", "Thông hiểu", "Vận dụng".`);
+    } else {
+      lines.push(`   - Phân bổ số câu bắt buộc trong ${count} câu của lượt này: ${dist}. Mỗi câu PHẢI có trường "level" ghi đúng một trong 3 giá trị: "Nhận biết", "Thông hiểu", "Vận dụng".`);
+    }
+    return lines;
+  }
+
   const clampInt = (v, lo, hi, def) => { const n = parseInt(v, 10); return isNaN(n) ? def : Math.max(lo, Math.min(hi, n)); };
   function currentParams() {
     return {
@@ -320,9 +420,10 @@
     };
   }
 
-  function buildPrompt(P, quotas, count, existing) {
+  function buildPrompt(P, quotas, count, existing, lvQuotas) {
     const lessons = P.sc && P.sc.res ? P.sc.res.lessons : [];
     const bookTitle = P.book ? P.book.title : '';
+    const sampleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || 'Nhận biết';
     const lines = [];
     lines.push(`Bạn là giáo viên ${P.subject} ${P.grade}, đang soạn câu hỏi trắc nghiệm cho học sinh.`);
     lines.push(`PHẠM VI KIẾN THỨC: ${P.sc && P.sc.label ? P.sc.label : P.title}${bookTitle ? ' — ' + bookTitle : ''}`);
@@ -336,14 +437,14 @@
       lines.push('2. Mỗi câu kiểm tra đúng một ý có trong tài liệu và PHẢI có trường "lesson" = số bài (số nguyên) chứa ý đó. Chỉ được dùng các số bài: ' + lessons.map(l => l.num).join(', ') + '.');
       lines.push('3. Số câu theo từng bài (tổng đúng ' + count + ' câu): ' + Object.keys(quotas).map(n => `Bài ${n}: ${quotas[n]} câu`).join('; ') + '. Nếu tài liệu của một bài quá ngắn để ra đủ câu không trùng ý, hãy ra ít câu hơn cho bài đó, KHÔNG bịa thêm.');
     } else lines.push(`2. Tạo đúng ${count} câu hỏi.`);
-    lines.push(`4. Mức độ: ${P.diff}.`);
+    lines.push(...diffRuleLines(P.diff, lvQuotas, false, count));
     lines.push('5. Mỗi câu có đúng 4 phương án, chỉ 1 đáp án đúng; phương án sai hợp lí, cùng dạng với đáp án đúng; không dùng "tất cả các đáp án trên". Vị trí đáp án đúng ngẫu nhiên.');
     lines.push(`6. "explanation": 1-2 câu nêu căn cứ trong tài liệu, bắt đầu bằng "[Nguồn: ${bookTitle || P.subject}${lessons.length ? ' - Bài <số bài>' : ''}]". Không ghi số trang.`);
     lines.push('7. Các câu không trùng ý nhau' + (existing && existing.length ? ' và không trùng các câu đã có:\n' + existing.map(q => '   - ' + q).join('\n') : '') + '.');
     lines.push('8. Viết tiếng Việt, dùng đúng thuật ngữ và kí hiệu trong tài liệu.');
     if (P.text) lines.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
     lines.push('', 'Chỉ trả về JSON hợp lệ, không kèm giải thích hay markdown, theo mẫu:',
-      '{"questions":[{' + (lessons.length ? '"lesson":5,' : '') + '"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}');
+      '{"questions":[{' + (lessons.length ? '"lesson":5,' : '') + `"level":"${sampleLv}","question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}`);
     return lines.join('\n');
   }
 
@@ -410,7 +511,7 @@
     return { ...q, options: o, answer: Math.max(0, o.indexOf(correct)) };
   }
 
-  function normalize(arr, allowed, seen) {
+  function normalize(arr, allowed, seen, defaultLv) {
     const out = []; let dropped = 0;
     (arr || []).forEach(r => {
       if (!r || typeof r.question !== 'string' || !Array.isArray(r.options) || r.options.length < 4) { dropped++; return; }
@@ -424,6 +525,8 @@
       if (seen.has(key)) { dropped++; return; }
       seen.add(key);
       const q = { question: r.question.trim(), options: opts, answer: a, explanation: String(r.explanation || '').trim() };
+      const lv = normLevel(defaultLv || r.level || r.mucDo, defaultLv);
+      if (lv) q.level = lv;
       if (allowed) q.lesson = lesson;
       out.push(shuffleQ(q));
     });
@@ -431,9 +534,11 @@
   }
 
   /* ---- Câu đúng/sai (GDPT 2018): 1 dẫn + 4 ý a,b,c,d ---- */
-  function tfPrompt(P, quotas, count, existing) {
+  function tfPrompt(P, quotas, count, existing, lvQuotas) {
     const lessons = P.sc && P.sc.res ? P.sc.res.lessons : [];
     const bookTitle = P.book ? P.book.title : '';
+    const singleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || '';
+    const sampleLvs = singleLv ? [singleLv, singleLv, singleLv, singleLv] : ['Nhận biết', 'Nhận biết', 'Thông hiểu', 'Vận dụng'];
     const L = [];
     L.push(`Bạn là giáo viên ${P.subject} ${P.grade}, đang soạn câu hỏi trắc nghiệm ĐÚNG/SAI theo Chương trình GDPT 2018: mỗi câu gồm một "dẫn" chung (đoạn thông tin, tình huống hoặc số liệu bằng văn bản) và 4 ý a), b), c), d); mỗi ý là một nhận định mà học sinh chọn ĐÚNG hoặc SAI.`);
     L.push(`PHẠM VI KIẾN THỨC: ${P.sc && P.sc.label ? P.sc.label : P.title}${bookTitle ? ' — ' + bookTitle : ''}`, '', 'QUY TẮC BẮT BUỘC:');
@@ -442,35 +547,42 @@
       L.push('2. Mỗi câu PHẢI có trường "lesson" = số bài (số nguyên) mà kiến thức thuộc về. Chỉ dùng các số bài: ' + lessons.map(l => l.num).join(', ') + '.');
       L.push('3. Số câu theo bài (tổng đúng ' + count + ' câu): ' + Object.keys(quotas).map(n => `Bài ${n}: ${quotas[n]} câu`).join('; ') + '. Nếu tài liệu một bài quá ngắn, ra ít câu hơn, KHÔNG bịa.');
     } else L.push(`2. Tạo đúng ${count} câu.`);
-    L.push(`4. Mức độ: ${P.diff}. Ý a, b dễ hơn; ý c, d khó dần.`);
+    L.push(...diffRuleLines(P.diff, lvQuotas, true, count));
     L.push('5. Mỗi ý là mệnh đề khẳng định rõ ràng, kết luận được Đúng hoặc Sai dứt khoát. Mỗi câu nên có cả ý đúng và ý sai. Dẫn phải phù hợp với cả 4 ý.');
     L.push('6. "giaiThich" của từng ý: nêu căn cứ; nếu ý sai thì nêu mệnh đề đúng sửa lại. Không ghi số trang.');
     L.push('7. Các câu không trùng ý nhau' + (existing && existing.length ? ' và không trùng:\n' + existing.map(q => '   - ' + q.slice(0, 90)).join('\n') : '') + '. Không dùng LaTeX hay markdown.');
     if (P.text) L.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
-    L.push('', 'Chỉ trả về JSON hợp lệ:', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + '"dan":"...","y":[{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."},{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."}]}]}');
+    L.push('', 'Chỉ trả về JSON hợp lệ:', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + `"dan":"...","y":[{"level":"${sampleLvs[0]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[1]}","noiDung":"...","dung":false,"giaiThich":"..."},{"level":"${sampleLvs[2]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[3]}","noiDung":"...","dung":false,"giaiThich":"..."}]}]}`);
     return L.join('\n');
   }
-  function normTf(r, allowed) {
+  function normTf(r, allowed, defaultLv) {
     if (!r || typeof r.dan !== 'string' || !Array.isArray(r.y) || r.y.length < 4) return null;
     const st = r.y.slice(0, 4).map(y => {
       if (!y || typeof y.noiDung !== 'string') return null;
       let d = y.dung; if (typeof d === 'string') d = /^(đ|d|true|đúng|dung)/i.test(d.trim());
       if (typeof d !== 'boolean') return null;
-      return { text: y.noiDung.replace(/\*\*/g, '').replace(/^\s*[a-dA-D][.)]\s+/, '').trim(), answer: d, explanation: String(y.giaiThich || '').replace(/\*\*/g, '').trim() };
+      const lv = normLevel(defaultLv || y.level || y.mucDo, defaultLv);
+      const item = { text: y.noiDung.replace(/\*\*/g, '').replace(/^\s*[a-dA-D][.)]\s+/, '').trim(), answer: d, explanation: String(y.giaiThich || '').replace(/\*\*/g, '').trim() };
+      if (lv) item.level = lv;
+      return item;
     });
     if (st.some(x => !x || !x.text)) return null;
     const q = { type: 'tf', question: r.dan.replace(/\*\*/g, '').trim(), statements: st, explanation: '' };
+    if (defaultLv) q.level = defaultLv;
     if (allowed) { const l = parseInt(r.lesson, 10); if (!allowed.has(l)) return null; q.lesson = l; }
     return q;
   }
   async function genTf(P, hasLessons, allowed) {
+    const singleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || '';
+    const lvFull = !singleLv ? splitMixedLevels(P.countTf * 4) : null;
     const seen = new Set(); let got = [];
     for (let attempt = 0; attempt < Math.ceil(P.countTf / 6) + 2 && got.length < P.countTf; attempt++) {
       const need = Math.min(P.countTf - got.length, 6);
       const quotas = hasLessons ? SGK.allocate(P.sc.res.lessons, need) : {};
-      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question))));
+      const lvBatch = lvFull ? allocLevelBatch(lvFull, got, need * 4, q => (q.statements || []).map(s => s.level).filter(Boolean)) : null;
+      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question), lvBatch)));
       (Array.isArray(raw) ? raw : (raw.cau || raw.questions || [])).forEach(r => {
-        const q = normTf(r, allowed); if (!q) return;
+        const q = normTf(r, allowed, singleLv); if (!q) return;
         const key = q.question.toLowerCase().replace(/\W+/g, '').slice(0, 60);
         if (seen.has(key)) return; seen.add(key); got.push(q);
       });
@@ -490,6 +602,8 @@
     }
     const btn = $('btn-generate'); btn.disabled = true; $('gen-spin').classList.remove('hidden'); $('gen-text').textContent = 'AI đang đọc phạm vi đã chọn và ra đề...';
     try {
+      const singleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || '';
+      const lvFullMcq = (!singleLv && P.count > 0) ? splitMixedLevels(P.count) : null;
       const allowed = hasLessons ? new Set(P.sc.res.lessons.map(l => l.num)) : null;
       const quotaFull = hasLessons ? SGK.allocate(P.sc.res.lessons, P.count) : {};
       const seen = new Set(); let got = [];
@@ -504,15 +618,16 @@
           if (sum > need) { let ex = sum - need; Object.keys(quotas).reverse().forEach(n => { while (ex > 0 && quotas[n] > 0) { quotas[n]--; ex--; } }); }
           if (!Object.keys(quotas).length || Object.values(quotas).reduce((a, b) => a + b, 0) === 0) { quotas = SGK.allocate(P.sc.res.lessons, need); }
         }
-        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question))));
-        const r = normalize(raw.questions || raw, allowed, seen);
+        const lvBatch = lvFullMcq ? allocLevelBatch(lvFullMcq, got, need, q => q.level ? [q.level] : []) : null;
+        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question), lvBatch)));
+        const r = normalize(raw.questions || raw, allowed, seen, singleLv);
         got = got.concat(r.out);
       }
       got = got.slice(0, P.count);
       let tf = [];
       if (P.countTf > 0) { $('gen-text').textContent = 'AI đang soạn câu đúng/sai...'; tf = await genTf(P, hasLessons, allowed); }
       if (!got.length && !tf.length) throw new Error('AI chưa tạo được câu hỏi hợp lệ trong phạm vi đã chọn. Thầy thử bổ sung thêm nội dung vào khung kiến thức rồi tạo lại.');
-      setQuiz({ title: P.title, subject: P.subject, grade: P.grade, bookTitle: P.book ? P.book.title : '', scopeLabel: P.sc ? P.sc.label : '', questions: got.concat(tf) });
+      setQuiz({ title: P.title, subject: P.subject, grade: P.grade, bookTitle: P.book ? P.book.title : '', scopeLabel: P.sc ? P.sc.label : '', diff: P.diff, questions: got.concat(tf) });
       QM.sound.cheer();
       let msg = `Đã tạo ${got.length} câu nhiều lựa chọn` + (tf.length ? ` và ${tf.length} câu đúng/sai` : '') + (hasLessons ? ' đúng phạm vi: ' + P.sc.label : '') + '.';
       const short = got.length < P.count || tf.length < P.countTf;
@@ -541,26 +656,36 @@
   let editIdx = -1;
   const isTf = q => q && q.type === 'tf';
   function setQuiz(q) { S.quiz = { ...q, createdAt: Date.now() }; editIdx = -1; renderQuestions(); }
+  const LV_BADGE = {
+    'Nhận biết': 'bg-emerald-950 text-emerald-300 border-emerald-800',
+    'Thông hiểu': 'bg-indigo-950/40 text-indigo-200 border-indigo-700/40',
+    'Vận dụng': 'bg-rose-950 text-rose-300 border-rose-800'
+  };
+  const lvChip = lv => lv ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded border ${LV_BADGE[lv] || 'bg-slate-800 text-slate-300 border-slate-700'}">${esc(lv)}</span>` : '';
   function renderQuestions() {
     const qs = S.quiz.questions || [];
     const nT = qs.filter(isTf).length;
     $('q-count').textContent = qs.length;
-    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${qs.length - nT} nhiều lựa chọn, ${nT} đúng/sai` : 'Chưa có câu hỏi.';
+    const lvCounts = { 'Nhận biết': 0, 'Thông hiểu': 0, 'Vận dụng': 0 };
+    qs.forEach(q => { if (!isTf(q) && q.level && lvCounts[q.level] !== undefined) lvCounts[q.level]++; });
+    const lvSum = LEVEL_NAMES.filter(k => lvCounts[k] > 0).map(k => `${lvCounts[k]} ${k}`).join(', ');
+    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${qs.length - nT} nhiều lựa chọn, ${nT} đúng/sai` + (lvSum ? ` • (${lvSum})` : '') : 'Chưa có câu hỏi.';
     if (!qs.length) { $('q-list').innerHTML = '<div class="p-8 text-center text-slate-500 italic text-sm">Chưa có câu hỏi. Chọn phạm vi ở bên trái rồi bấm tạo đề.</div>'; return; }
     const btns = i => `<button class="text-slate-400 hover:text-white text-xs p-1" data-act="edit" data-i="${i}" title="Sửa">✏️</button><button class="text-slate-500 hover:text-rose-400 text-xs p-1" data-act="del" data-i="${i}" title="Xóa">✕</button>`;
-    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : ''}`;
+    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${!isTf(q) ? lvChip(q.level) : ''}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : ''}`;
+    const lvSel = (id, val, cls) => `<select id="${id}" class="inp ${cls || ''}"><option value="">(Mức độ)</option>${LEVEL_NAMES.map(k => `<option value="${k}" ${val === k ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
     $('q-list').innerHTML = qs.map((q, i) => {
       if (i === editIdx && isTf(q)) return `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <label class="lbl">Dẫn (đoạn thông tin / tình huống)</label><textarea id="eq-q" rows="3" class="inp">${esc(q.question)}</textarea>
-          ${q.statements.map((s, j) => `<div class="grid grid-cols-12 gap-2 items-center"><span class="col-span-1 text-xs font-bold">${'abcd'[j]})</span><input id="eq-s${j}" class="inp col-span-7" value="${esc(s.text)}"><select id="eq-a${j}" class="inp col-span-2"><option value="1" ${s.answer ? 'selected' : ''}>Đúng</option><option value="0" ${s.answer ? '' : 'selected'}>Sai</option></select><span></span><input id="eq-x${j}" class="inp col-span-12" placeholder="Giải thích ý ${'abcd'[j]}" value="${esc(s.explanation || '')}"></div>`).join('')}
+          ${q.statements.map((s, j) => `<div class="grid grid-cols-12 gap-2 items-center"><span class="col-span-1 text-xs font-bold">${'abcd'[j]})</span><input id="eq-s${j}" class="inp col-span-6" value="${esc(s.text)}">${lvSel('eq-l' + j, s.level || '', 'col-span-3 !px-2')}<select id="eq-a${j}" class="inp col-span-2"><option value="1" ${s.answer ? 'selected' : ''}>Đúng</option><option value="0" ${s.answer ? '' : 'selected'}>Sai</option></select><input id="eq-x${j}" class="inp col-span-12" placeholder="Giải thích ý ${'abcd'[j]}" value="${esc(s.explanation || '')}"></div>`).join('')}
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
         </div>`;
       if (i === editIdx) return `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <textarea id="eq-q" rows="2" class="inp">${esc(q.question)}</textarea>
           ${q.options.map((o, j) => `<div class="flex items-center gap-2"><span class="text-xs font-bold w-5">${LETTERS[j]}</span><input id="eq-o${j}" class="inp" value="${esc(o)}"></div>`).join('')}
-          <textarea id="eq-e" rows="2" class="inp" placeholder="Giải thích">${esc(q.explanation || '')}</textarea>
+          <div class="grid sm:grid-cols-3 gap-2"><div class="sm:col-span-1">${lvSel('eq-lv', q.level || '')}</div><textarea id="eq-e" rows="2" class="inp sm:col-span-2" placeholder="Giải thích">${esc(q.explanation || '')}</textarea></div>
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
         </div>`;
       if (isTf(q)) return `
@@ -569,7 +694,7 @@
             <span class="w-6 h-6 rounded-md bg-amber-900/60 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
             <div class="flex-1"><p class="text-sm font-bold text-white leading-snug">${esc(q.question)}</p>${chip(q)}</div>${btns(i)}
           </div>
-          <div class="space-y-1.5 text-xs">${q.statements.map((s, j) => `<div data-act="tf" data-i="${i}" data-j="${j}" class="cursor-pointer p-2 rounded-lg border flex items-start justify-between gap-2 ${s.answer ? 'bg-emerald-600/20 border-emerald-600 text-emerald-100' : 'bg-rose-600/15 border-rose-700 text-rose-100'}"><span><b>${'abcd'[j]})</b> ${esc(s.text)}</span><b class="shrink-0">${s.answer ? 'ĐÚNG' : 'SAI'}</b></div>`).join('')}</div>
+          <div class="space-y-1.5 text-xs">${q.statements.map((s, j) => `<div data-act="tf" data-i="${i}" data-j="${j}" class="cursor-pointer p-2 rounded-lg border flex items-start justify-between gap-2 ${s.answer ? 'bg-emerald-600/20 border-emerald-600 text-emerald-100' : 'bg-rose-600/15 border-rose-700 text-rose-100'}"><span><b>${'abcd'[j]})</b> ${s.level ? `<span class="text-[10px] px-1 py-0.5 mr-1 rounded border ${LV_BADGE[s.level] || ''}">${esc(s.level)}</span>` : ''}${esc(s.text)}</span><b class="shrink-0">${s.answer ? 'ĐÚNG' : 'SAI'}</b></div>`).join('')}</div>
           <p class="text-[10px] text-slate-500">Bấm vào từng ý để đổi Đúng/Sai.</p>
           ${q.statements.some(s => s.explanation) ? `<div class="text-[11px] text-slate-400 italic bg-slate-950 p-2 rounded border border-slate-800 space-y-0.5">${q.statements.map((s, j) => s.explanation ? `<div>💡 ${'abcd'[j]}) ${esc(s.explanation)}</div>` : '').join('')}</div>` : ''}
         </div>`;
@@ -598,13 +723,19 @@
       case 'save': {
         const q = qs[i];
         if (isTf(q)) {
-          const st = [0, 1, 2, 3].map(j => ({ text: $('eq-s' + j).value.trim(), answer: $('eq-a' + j).value === '1', explanation: $('eq-x' + j).value.trim() }));
+          const st = [0, 1, 2, 3].map(j => {
+            const lv = $('eq-l' + j) ? $('eq-l' + j).value : ((q.statements[j] && q.statements[j].level) || '');
+            const item = { text: $('eq-s' + j).value.trim(), answer: $('eq-a' + j).value === '1', explanation: $('eq-x' + j).value.trim() };
+            if (lv) item.level = lv;
+            return item;
+          });
           if (!$('eq-q').value.trim() || st.some(s => !s.text)) { QM.toast('Dẫn và 4 ý không được để trống.', 'error'); return; }
           q.question = $('eq-q').value.trim(); q.statements = st;
         } else {
           const opts = [0, 1, 2, 3].map(j => $('eq-o' + j).value.trim());
           if (!$('eq-q').value.trim() || opts.some(o => !o)) { QM.toast('Câu hỏi và 4 phương án không được để trống.', 'error'); return; }
           q.question = $('eq-q').value.trim(); q.options = opts; q.explanation = $('eq-e').value.trim();
+          if ($('eq-lv')) { const lv = $('eq-lv').value; if (lv) q.level = lv; else delete q.level; }
         }
         editIdx = -1; break;
       }

@@ -170,8 +170,14 @@
             <div><label class="lbl">Đúng/sai</label>
               <input id="ai-count-tf" type="number" min="0" max="20" step="1" value="0" inputmode="numeric" class="inp"></div>
             <div><label class="lbl">Mức độ</label>
-              <select id="ai-diff" class="inp"><option value="Hỗn hợp (Nhận biết đến Vận dụng)">Hỗn hợp</option><option value="Nhận biết - Thông hiểu">Cơ bản</option><option value="Vận dụng - Nâng cao">Nâng cao</option></select></div>
+              <select id="ai-diff" class="inp">
+                <option value="hon_hop" selected>Hỗn hợp</option>
+                <option value="nhan_biet">Nhận biết</option>
+                <option value="thong_hieu">Thông hiểu</option>
+                <option value="van_dung">Vận dụng</option>
+              </select></div>
           </div>
+          <p id="ai-diff-desc" class="text-[11px] text-purple-300 bg-purple-950/40 border border-purple-800/50 rounded-lg px-2.5 py-1.5 -mt-1 leading-relaxed">🎯 <b>Hỗn hợp:</b> Kết hợp Nhận biết (40%) – Thông hiểu (30%) – Vận dụng (30%).</p>
           <p class="text-[11px] text-slate-500 -mt-2">Câu đúng/sai dùng cho tab “Giao bài” (luyện tập, kiểm tra ở nhà). Phòng thi trực tiếp chỉ dùng câu nhiều lựa chọn.</p>
 
           <details id="scope-details" class="group">
