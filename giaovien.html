@@ -314,9 +314,10 @@
           <div class="grid md:grid-cols-2 gap-3">
             <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
               <div class="lbl">Loại câu hỏi đưa vào bài giao</div>
-              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-t-mcq" checked class="accent-purple-500"> Trắc nghiệm nhiều lựa chọn — số câu: <input id="as-n-mcq" type="number" min="0" class="inp !w-20 !py-1" value="0"></label>
-              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-t-tf" checked class="accent-purple-500"> Trắc nghiệm đúng/sai — số câu: <input id="as-n-tf" type="number" min="0" class="inp !w-20 !py-1" value="0"></label>
-              <p class="text-[11px] text-slate-500">Số câu nhỏ hơn số câu có trong bộ đề thì hệ thống chọn ngẫu nhiên.</p>
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-t-mcq" checked class="accent-purple-500"> Phần I - Trắc nghiệm nhiều lựa chọn — số câu: <input id="as-n-mcq" type="number" min="0" class="inp !w-20 !py-1" value="0"></label>
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-t-tf" checked class="accent-purple-500"> Phần II - Trắc nghiệm đúng/sai — số câu: <input id="as-n-tf" type="number" min="0" class="inp !w-20 !py-1" value="0"></label>
+              <label id="as-sa-wrap" class="hidden items-center gap-2 text-sm"><input type="checkbox" id="as-t-sa" checked class="accent-purple-500"> Phần III - Trả lời ngắn — số câu: <input id="as-n-sa" type="number" min="0" class="inp !w-20 !py-1" value="0"></label>
+              <p class="text-[11px] text-slate-500">Số câu nhỏ hơn số câu có trong bộ đề thì hệ thống chọn ngẫu nhiên theo từng phần.</p>
             </div>
             <div id="as-test-opts" class="hidden p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
               <div class="lbl">Thiết lập bài kiểm tra</div>
@@ -345,7 +346,7 @@
               </div>
             </div>
           </div>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-shuffle" checked class="accent-purple-500"> Đảo thứ tự câu hỏi cho mỗi học sinh</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="as-shuffle" checked class="accent-purple-500"> Đảo câu hỏi và phương án trả lời trong từng phần (giữ cố định thứ tự Phần I, Phần II, Phần III)</label>
           <div class="flex flex-wrap items-center gap-2"><button id="as-create" class="btn btn-p py-3 px-6 disabled:opacity-60">🚀 Tạo bài giao và lấy link</button><span id="as-msg" class="text-xs text-slate-400"></span></div>
           <div id="as-created" class="hidden p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/40 space-y-2 text-sm">
             <div class="font-bold text-emerald-300">✅ Đã tạo bài giao. Gửi link này cho học sinh (qua Zalo, nhóm lớp):</div>

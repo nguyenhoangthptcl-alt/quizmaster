@@ -27,6 +27,7 @@
     .tfb.ok { border-color: #10b981; background: #064e3b; color: #d1fae5; }
     .tfb.bad { border-color: #f43f5e; background: #4c0519; color: #ffe4e6; }
     body.exam-locked #scr-test { -webkit-user-select: none; user-select: none; }
+    body.exam-locked #scr-test input.sa-inp { -webkit-user-select: text; user-select: text; }
   </style>
   <link rel="stylesheet" href="theme.css">
   <script src="theme.js"></script>
@@ -76,8 +77,9 @@
       </div>
       <div id="info-practice-opts" class="hidden p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2 text-sm">
         <div class="lbl">Em muốn luyện</div>
-        <label id="pr-mcq-wrap" class="flex items-center gap-2"><input type="checkbox" id="pr-mcq" checked class="accent-purple-500"> Câu nhiều lựa chọn (<span id="pr-mcq-n"></span> câu)</label>
-        <label id="pr-tf-wrap" class="flex items-center gap-2"><input type="checkbox" id="pr-tf" checked class="accent-purple-500"> Câu đúng/sai (<span id="pr-tf-n"></span> câu)</label>
+        <label id="pr-mcq-wrap" class="flex items-center gap-2"><input type="checkbox" id="pr-mcq" checked class="accent-purple-500"> Phần I - Trắc nghiệm nhiều lựa chọn (<span id="pr-mcq-n"></span> câu)</label>
+        <label id="pr-tf-wrap" class="flex items-center gap-2"><input type="checkbox" id="pr-tf" checked class="accent-purple-500"> Phần II - Trắc nghiệm đúng/sai (<span id="pr-tf-n"></span> câu)</label>
+        <label id="pr-sa-wrap" class="hidden items-center gap-2"><input type="checkbox" id="pr-sa" checked class="accent-purple-500"> Phần III - Trả lời ngắn (<span id="pr-sa-n"></span> câu)</label>
         <div class="flex items-center gap-2"><span>Số câu:</span><input id="pr-n" type="number" min="1" class="inp !w-24 !py-1.5"><span class="text-xs text-slate-500">(để trống = tất cả)</span></div>
       </div>
       <button id="btn-start" class="btn btn-p w-full py-3.5">Bắt đầu</button>

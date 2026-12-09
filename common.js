@@ -70,19 +70,37 @@
     if (v && typeof v === 'object') return Object.keys(v).sort((a, b) => a - b).map(k => v[k]);
     return [];
   };
-  // qs: [{t:'mcq'|'tf'}]; key: [{a: chỉ số đáp án | [4 boolean]}]; ans: {q0: số | "TFT-"}
+  QM.normSa = function (v) {
+    if (v === null || v === undefined) return '';
+    const s = String(v).trim().replace(/[−–—]/g, '-').replace(/\s+/g, ' ');
+    if (/^[+-]?\d+([.,]\d+)?$/.test(s)) {
+      const n = Number(s.replace(',', '.').replace(/^\+/, ''));
+      if (isFinite(n)) return String(n);
+    }
+    return s.toLowerCase();
+  };
+  QM.matchSa = function (ans, keyAns) {
+    const a = QM.normSa(ans);
+    if (!a) return false;
+    const list = Array.isArray(keyAns) ? keyAns : String(keyAns === null || keyAns === undefined ? '' : keyAns).split(/\s*\|\s*/);
+    return list.some(k => { const nk = QM.normSa(k); return nk && a === nk; });
+  };
+  // qs: [{t:'mcq'|'tf'|'sa'}]; key: [{a: chỉ số đáp án | [4 boolean] | chuỗi đáp án ngắn}]; ans: {q0: số | "TFT-" | chuỗi}
   // Câu đúng/sai: đúng 1 ý = 10%, 2 ý = 25%, 3 ý = 50%, 4 ý = 100% (trọng số wTf, mặc định bằng 4 câu nhiều lựa chọn)
   QM.scoreAssign = function (qs, key, ans, opt) {
-    opt = opt || {}; ans = ans || {}; const wTf = opt.wTf || 4;
+    opt = opt || {}; ans = ans || {}; const wTf = opt.wTf || 4, wSa = opt.wSa || 1;
     let earned = 0, max = 0, nOk = 0; const detail = [];
     qs.forEach((q, i) => {
-      const k = key[i] || {}, a = ans['q' + i];
-      if (opt.onlyAnswered && a === undefined) { detail.push(null); return; }
+      const k = key[i] || {}, a = ans['q' + i], isSa = q.t === 'sa' || q.t === 'short';
+      if (opt.onlyAnswered && (a === undefined || (isSa && !String(a).trim()))) { detail.push(null); return; }
       if (q.t === 'tf') {
         max += wTf; const str = typeof a === 'string' ? a : '', ka = QM.arr(k.a); let c = 0;
         for (let j = 0; j < 4; j++) { const ch = str.charAt(j); if ((ch === 'T' && ka[j] === true) || (ch === 'F' && ka[j] === false)) c++; }
         const f = [0, 0.1, 0.25, 0.5, 1][c]; earned += wTf * f; if (c === 4) nOk++;
         detail.push({ type: 'tf', c, f });
+      } else if (isSa) {
+        max += wSa; const ok = QM.matchSa(a, k.a); if (ok) { earned += wSa; nOk++; }
+        detail.push({ type: 'sa', ok });
       } else {
         max += 1; const ok = a !== undefined && a === k.a; if (ok) { earned += 1; nOk++; }
         detail.push({ type: 'mcq', ok });

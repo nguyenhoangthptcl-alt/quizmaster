@@ -7,6 +7,8 @@
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
   const isTf = q => q && q.type === 'tf';
+  const isSa = q => q && (q.type === 'sa' || q.type === 'short');
+  const isMcq = q => q && !isTf(q) && !isSa(q);
   const pageUrl = code => { const u = new URL('luyentap.html', location.href); u.search = ''; u.hash = ''; u.searchParams.set('code', code); return u.href; };
 
   /* ---------- Nguồn câu hỏi ---------- */
@@ -19,13 +21,23 @@
     if (sources.some(s => s.id === cur)) $('as-src').value = cur;
     onSrc();
   }
-  const counts = quiz => { const qs = (quiz && quiz.questions) || []; const tf = qs.filter(isTf).length; return { mcq: qs.length - tf, tf }; };
+  const counts = quiz => {
+    const qs = (quiz && quiz.questions) || [];
+    const tf = qs.filter(isTf).length, sa = qs.filter(isSa).length;
+    return { mcq: qs.length - tf - sa, tf, sa };
+  };
   function onSrc() {
     const s = sources.find(x => x.id === $('as-src').value) || sources[0]; if (!s) return;
     const c = counts(s.quiz);
-    $('as-src-info').textContent = `Có ${c.mcq} câu nhiều lựa chọn và ${c.tf} câu đúng/sai.`;
+    $('as-src-info').textContent = `Có ${c.mcq} câu nhiều lựa chọn, ${c.tf} câu đúng/sai` + (c.sa ? ` và ${c.sa} câu trả lời ngắn.` : '.');
     $('as-n-mcq').value = c.mcq; $('as-n-tf').value = c.tf;
     $('as-t-mcq').checked = c.mcq > 0; $('as-t-tf').checked = c.tf > 0;
+    if ($('as-sa-wrap')) {
+      $('as-sa-wrap').classList.toggle('hidden', !c.sa);
+      $('as-sa-wrap').classList.toggle('flex', c.sa > 0);
+      if ($('as-n-sa')) $('as-n-sa').value = c.sa;
+      if ($('as-t-sa')) $('as-t-sa').checked = c.sa > 0;
+    }
     if (!$('as-title').dataset.edited) $('as-title').value = s.quiz.title || '';
   }
   $('as-src').addEventListener('change', () => { $('as-title').dataset.edited = ''; onSrc(); });
@@ -35,23 +47,31 @@
   }));
 
   /* ---------- Tạo bài giao ---------- */
-  const sample = (arr, n) => QM.shuffle(arr).slice(0, Math.max(0, n));
+  function sample(arr, n) {
+    n = Math.max(0, n);
+    if (!n || !arr.length) return [];
+    if (n >= arr.length) return arr.slice();
+    return QM.shuffle(arr.map((_, i) => i)).slice(0, n).sort((a, b) => a - b).map(i => arr[i]);
+  }
   async function create() {
     const a = app(), s = sources.find(x => x.id === $('as-src').value);
     if (!s) return;
     const title = $('as-title').value.trim(); if (!title) return QM.toast('Hãy nhập tên bài giao.', 'error');
     const all = s.quiz.questions || [];
-    const mcq = $('as-t-mcq').checked ? sample(all.filter(q => !isTf(q)), parseInt($('as-n-mcq').value, 10) || 0) : [];
+    const mcq = $('as-t-mcq').checked ? sample(all.filter(isMcq), parseInt($('as-n-mcq').value, 10) || 0) : [];
     const tf = $('as-t-tf').checked ? sample(all.filter(isTf), parseInt($('as-n-tf').value, 10) || 0) : [];
-    if (!mcq.length && !tf.length) return QM.toast('Bài giao chưa có câu hỏi nào. Kiểm tra loại câu hỏi và số câu.', 'error');
+    const sa = ($('as-t-sa') && $('as-t-sa').checked) ? sample(all.filter(isSa), parseInt($('as-n-sa').value, 10) || 0) : [];
+    if (!mcq.length && !tf.length && !sa.length) return QM.toast('Bài giao chưa có câu hỏi nào. Kiểm tra loại câu hỏi và số câu.', 'error');
     const mode = document.querySelector('input[name="as-mode"]:checked').value;
     const tl = mode === 'test' ? Math.max(1, parseInt($('as-time').value, 10) || 30) : 0;
     const ts = v => { const t = v ? new Date(v).getTime() : 0; return isFinite(t) ? t : 0; };
     const openAt = mode === 'test' ? ts($('as-open').value) : 0, closeAt = mode === 'test' ? ts($('as-close').value) : 0;
     if (openAt && closeAt && closeAt <= openAt) return QM.toast('Thời điểm đóng phải sau thời điểm mở.', 'error');
     const qs = [], key = [];
+    // Luôn cố định thứ tự các phần theo chuẩn đề thi Bộ GD&ĐT: Phần I -> Phần II -> Phần III (nếu có)
     mcq.forEach(q => { qs.push({ t: 'mcq', q: q.question, o: q.options.slice(0, 4) }); key.push({ a: q.answer, e: q.explanation || '' }); });
     tf.forEach(q => { qs.push({ t: 'tf', q: q.question, s: q.statements.map(x => x.text) }); key.push({ a: q.statements.map(x => !!x.answer), e: q.statements.map(x => x.explanation || '') }); });
+    sa.forEach(q => { qs.push({ t: 'sa', q: q.question }); key.push({ a: q.answer !== undefined ? q.answer : '', e: q.explanation || '' }); });
     const u = a.user(), db = a.db();
     $('as-create').disabled = true; $('as-msg').textContent = 'Đang tạo...';
     try {
@@ -61,7 +81,9 @@
         if ((await db.ref(`assign/${c}/meta`).once('value')).exists()) continue;
         try {
           const lockMax = mode === 'test' ? parseInt(($('as-lock') && $('as-lock').value) || '3', 10) : 0;
-          await db.ref(`assign/${c}/meta`).set({ ownerUid: u.uid, ownerUsername: u.username, ownerName: u.displayName || u.username, title, subject: s.quiz.subject || '', grade: s.quiz.grade || '', mode, timeLimit: tl, openAt, closeAt, attempts: mode === 'test' ? 1 : 0, status: 'open', shuffle: $('as-shuffle').checked, reveal: $('as-reveal').value, lockMax, nMcq: mcq.length, nTf: tf.length, createdAt: QM.TS() });
+          const metaRec = { ownerUid: u.uid, ownerUsername: u.username, ownerName: u.displayName || u.username, title, subject: s.quiz.subject || '', grade: s.quiz.grade || '', mode, timeLimit: tl, openAt, closeAt, attempts: mode === 'test' ? 1 : 0, status: 'open', shuffle: $('as-shuffle').checked, reveal: $('as-reveal').value, lockMax, nMcq: mcq.length, nTf: tf.length, createdAt: QM.TS() };
+          if (sa.length) metaRec.nSa = sa.length;
+          await db.ref(`assign/${c}/meta`).set(metaRec);
           code = c;
         } catch (e) { if (i === 11) throw e; }
       }
@@ -147,9 +169,18 @@
       $('as-res-sum').innerHTML = card('Số học sinh', rows.length) + card('Điểm trung bình', sc.length ? fmt(avg) : '-') + card('Cao nhất', sc.length ? fmt(Math.max(...sc)) : '-') + card('Thấp nhất', sc.length ? fmt(Math.min(...sc)) : '-') + card('Từ 5 điểm trở lên', sc.length ? Math.round(sc.filter(x => x >= 5).length / sc.length * 100) + '%' : '-');
       $('as-res-table').querySelector('thead').innerHTML = `<tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>${test ? 'Điểm' : 'Điểm tốt nhất'}</th><th>Số lần làm</th><th>${test ? 'Thời gian (phút)' : 'Lần cuối'}</th>${test ? '<th>Rời màn hình</th>' : ''}<th>Ghi chú</th></tr>`;
       $('as-res-table').querySelector('tbody').innerHTML = rows.length ? rows.map((r, i) => `<tr><td>${i + 1}</td><td class="font-bold">${esc(r.name)}</td><td>${esc(r.cls)}</td><td class="font-mono font-bold text-yellow-300">${fmt(r.score)}</td><td>${r.attempts}</td><td>${test ? (r.dur === null ? '-' : fmt(r.dur)) : (r.last ? new Date(r.last).toLocaleString('vi-VN') : '')}</td>${test ? `<td class="${r.vio ? 'text-rose-300 font-bold' : 'text-slate-500'}">${r.vio ? '⚠️ ' + r.vio + ' lần' : '0'}</td>` : ''}<td class="${r.note ? 'text-amber-300' : ''}">${esc(r.note)}</td></tr>`).join('') : `<tr><td colspan="${test ? 8 : 7}" class="text-slate-500 italic">Chưa có học sinh nào làm bài.</td></tr>`;
-      $('as-res-items').innerHTML = qs.map((q, i) => {
-        const st = itemStat[i], p = st.n ? Math.round(st.sum / st.n * 100) : 0;
-        return `<div class="flex items-center gap-2"><span class="w-14 shrink-0 text-slate-400">Câu ${i + 1}${q.t === 'tf' ? ' (Đ/S)' : ''}</span><div class="flex-1 bg-slate-800 h-2 rounded-full overflow-hidden"><div class="h-full ${p < 40 ? 'bg-rose-500' : p < 70 ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${p}%"></div></div><span class="w-10 text-right font-mono">${st.n ? p + '%' : '-'}</span></div>`;
+      const partGroups = [
+        { label: 'PHẦN I. Trắc nghiệm nhiều lựa chọn', match: q => !q.t || q.t === 'mcq' },
+        { label: 'PHẦN II. Trắc nghiệm đúng sai', match: q => q.t === 'tf' },
+        { label: 'PHẦN III. Trả lời ngắn', match: q => q.t === 'sa' || q.t === 'short' }
+      ];
+      $('as-res-items').innerHTML = partGroups.map(pg => {
+        const list = qs.map((q, i) => ({ q, i })).filter(x => pg.match(x.q));
+        if (!list.length) return '';
+        return `<div class="sm:col-span-2 text-[11px] font-bold text-purple-300 pt-1">${esc(pg.label)} (${list.length} câu)</div>` + list.map((x, idx) => {
+          const st = itemStat[x.i], p = st.n ? Math.round(st.sum / st.n * 100) : 0;
+          return `<div class="flex items-center gap-2"><span class="w-16 shrink-0 text-slate-400">Câu ${idx + 1}</span><div class="flex-1 bg-slate-800 h-2 rounded-full overflow-hidden"><div class="h-full ${p < 40 ? 'bg-rose-500' : p < 70 ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${p}%"></div></div><span class="w-10 text-right font-mono">${st.n ? p + '%' : '-'}</span></div>`;
+        }).join('');
       }).join('');
     } catch (e) { $('as-res-title').textContent = 'Không tải được kết quả'; QM.toast(QM.fbError(e), 'error'); }
   }

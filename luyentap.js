@@ -4,7 +4,15 @@
   const esc = QM.escapeHtml;
   const L = ['A', 'B', 'C', 'D'], YL = ['a', 'b', 'c', 'd'];
   const SCREENS = ['noconfig', 'entry', 'info', 'practice', 'test', 'result'];
-  const S = { fb: null, uid: null, code: '', meta: null, qs: [], key: null, sub: {}, ans: {}, st: 0, timer: null, revTimer: null, saveT: null, order: [], pr: null, submitted: false, busy: false, lockOn: false, vio: 0, vauto: false, lastVioAt: 0 };
+  const PARTS = [
+    { id: 'p1', roman: 'PHẦN I', title: 'Trắc nghiệm nhiều lựa chọn', desc: 'Mỗi câu hỏi thí sinh chỉ chọn một phương án đúng.' },
+    { id: 'p2', roman: 'PHẦN II', title: 'Trắc nghiệm đúng sai', desc: 'Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn Đúng hoặc Sai.' },
+    { id: 'p3', roman: 'PHẦN III', title: 'Trả lời ngắn', desc: 'Thí sinh điền đáp án ngắn gọn cho mỗi câu hỏi.' }
+  ];
+  const isSa = q => q && (q.t === 'sa' || q.t === 'short');
+  const partIdOf = q => (!q || !q.t || q.t === 'mcq') ? 'p1' : (q.t === 'tf' ? 'p2' : 'p3');
+  const partMeta = id => PARTS.find(p => p.id === id) || PARTS[0];
+  const S = { fb: null, uid: null, code: '', meta: null, qs: [], key: null, sub: {}, ans: {}, st: 0, timer: null, revTimer: null, saveT: null, order: [], layout: [], pr: null, submitted: false, busy: false, lockOn: false, vio: 0, vauto: false, lastVioAt: 0 };
   const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
   const lockLimit = () => {
     if (!S.meta || S.meta.mode !== 'test') return 0;
@@ -32,21 +40,106 @@
       S.qs = QM.arr((await ref('q').once('value')).val());
       if (!S.qs.length) throw new Error('Bài này chưa có câu hỏi.');
       S.sub = (await ref('subs/' + S.uid).once('value')).val() || {};
-      S.key = null; S.submitted = false;
+      S.key = null; S.layout = []; S.submitted = false;
       showInfo();
     } catch (e) { err(QM.fbError(e)); }
     finally { btn.disabled = false; btn.textContent = 'Tiếp tục'; }
   }
 
-  function counts() { const tf = S.qs.filter(q => q.t === 'tf').length; return { mcq: S.qs.length - tf, tf }; }
+  function counts() {
+    const tf = S.qs.filter(q => q.t === 'tf').length, sa = S.qs.filter(isSa).length;
+    return { mcq: S.qs.length - tf - sa, tf, sa };
+  }
   const isTest = () => S.meta.mode === 'test';
+
+  /* ---------- Phân phần cố định (Phần I -> Phần II -> Phần III) & đảo trong từng phần ---------- */
+  function makePerm(q, doShuffle) {
+    if (isSa(q)) return null;
+    if (q.t === 'tf') {
+      const len = (q.s || []).length || 4, base = Array.from({ length: len }, (_, k) => k);
+      const hasRef = (q.s || []).some(t => /\bý\s*[a-d]\)/i.test(String(t || '')));
+      return (doShuffle && !hasRef) ? QM.shuffle(base) : base;
+    }
+    const len = (q.o || []).length || 4, base = Array.from({ length: len }, (_, k) => k);
+    const hasRef = (q.o || []).some(t => /\b(cả\s+[a-d]\s*(,|và|&)\s*[a-d]|tất\s+cả\s+(các\s+)?(đáp\s+án|phương\s+án)\s+(trên|đều))/i.test(String(t || '')));
+    return (doShuffle && !hasRef) ? QM.shuffle(base) : base;
+  }
+  function buildLayout(indices, doShuffle) {
+    const groups = { p1: [], p2: [], p3: [] };
+    indices.forEach(i => groups[partIdOf(S.qs[i])].push(i));
+    const out = [];
+    PARTS.forEach(pt => {
+      let list = groups[pt.id];
+      if (!list.length) return;
+      if (doShuffle && list.length > 1) list = QM.shuffle(list);
+      list.forEach((qi, k) => out.push({ i: qi, part: pt.id, numInPart: k + 1, totalInPart: list.length, perm: makePerm(S.qs[qi], doShuffle) }));
+    });
+    return out;
+  }
+  function validPerm(p, len) {
+    if (!Array.isArray(p) || p.length !== len) return false;
+    const s = new Set(p);
+    if (s.size !== len) return false;
+    for (let k = 0; k < len; k++) if (!s.has(k)) return false;
+    return true;
+  }
+  function getTestLayout(createIfMissing) {
+    const keyLay = 'qm_lay_' + S.code + S.uid, keyOrd = 'qm_ord_' + S.code + S.uid, n = S.qs.length;
+    let raw = null;
+    try { const saved = JSON.parse(localStorage.getItem(keyLay) || 'null'); if (saved && Array.isArray(saved.items)) raw = saved.items; } catch (e) { }
+    if (raw && raw.length === n) {
+      const seen = new Set(), groups = { p1: [], p2: [], p3: [] }, rankMap = { p1: 0, p2: 1, p3: 2 };
+      let rank = 0, ok = true;
+      for (const it of raw) {
+        const qi = it && it.i;
+        if (!Number.isInteger(qi) || qi < 0 || qi >= n || seen.has(qi)) { ok = false; break; }
+        seen.add(qi);
+        const q = S.qs[qi], pid = partIdOf(q), r = rankMap[pid];
+        if (r < rank) { ok = false; break; }
+        rank = r;
+        let perm = null;
+        if (!isSa(q)) {
+          const len = (q.t === 'tf' ? (q.s || []).length : (q.o || []).length) || 4;
+          perm = validPerm(it.p, len) ? it.p : Array.from({ length: len }, (_, k) => k);
+        }
+        groups[pid].push({ i: qi, perm });
+      }
+      if (ok && seen.size === n) {
+        const out = [];
+        PARTS.forEach(pt => { const g = groups[pt.id]; g.forEach((x, k) => out.push({ i: x.i, part: pt.id, numInPart: k + 1, totalInPart: g.length, perm: x.perm })); });
+        return out;
+      }
+    }
+    let oldOrd = null;
+    try { oldOrd = JSON.parse(localStorage.getItem(keyOrd) || 'null'); } catch (e) { }
+    if (Array.isArray(oldOrd) && oldOrd.length === n && new Set(oldOrd).size === n && oldOrd.every(x => Number.isInteger(x) && x >= 0 && x < n)) {
+      const groups = { p1: [], p2: [], p3: [] };
+      oldOrd.forEach(qi => groups[partIdOf(S.qs[qi])].push(qi));
+      const out = [];
+      PARTS.forEach(pt => { const g = groups[pt.id]; g.forEach((qi, k) => out.push({ i: qi, part: pt.id, numInPart: k + 1, totalInPart: g.length, perm: makePerm(S.qs[qi], false) })); });
+      if (createIfMissing) { try { localStorage.setItem(keyLay, JSON.stringify({ v: 2, items: out.map(x => ({ i: x.i, p: x.perm })) })); } catch (e) { } }
+      return out;
+    }
+    if (!createIfMissing) return buildLayout(S.qs.map((_, i) => i), false);
+    const fresh = buildLayout(S.qs.map((_, i) => i), !!S.meta.shuffle);
+    try { localStorage.setItem(keyLay, JSON.stringify({ v: 2, items: fresh.map(x => ({ i: x.i, p: x.perm })) })); } catch (e) { }
+    return fresh;
+  }
+  function partHeaderHtml(partId, count) {
+    const pm = partMeta(partId);
+    return `<div class="bg-purple-950/40 border border-purple-800/50 rounded-2xl px-4 py-3 space-y-0.5"><div class="text-sm sm:text-base font-black text-purple-300">${esc(pm.roman)}. ${esc(pm.title.toUpperCase())} <span class="text-xs font-bold text-slate-400">(${count} câu)</span></div><div class="text-xs text-slate-300">${esc(pm.desc)}</div></div>`;
+  }
 
   function showInfo() {
     const m = S.meta, c = counts(), test = isTest();
     $('info-badge').textContent = test ? 'KIỂM TRA LẤY ĐIỂM' : 'TỰ LUYỆN';
     $('info-badge').className = 'inline-block text-[11px] font-bold px-2 py-0.5 rounded ' + (test ? 'bg-rose-950 text-rose-300' : 'bg-emerald-950 text-emerald-300');
     $('info-title').textContent = m.title; $('info-teacher').textContent = m.ownerName ? 'Giáo viên: ' + m.ownerName : '';
-    const facts = [['Số câu', `${S.qs.length} (${c.mcq} nhiều lựa chọn, ${c.tf} đúng/sai)`]];
+    const partCounts = [];
+    if (c.mcq) partCounts.push(`${c.mcq} nhiều lựa chọn`);
+    if (c.tf) partCounts.push(`${c.tf} đúng/sai`);
+    if (c.sa) partCounts.push(`${c.sa} trả lời ngắn`);
+    const facts = [['Số câu', `${S.qs.length}${partCounts.length ? ' (' + partCounts.join(', ') + ')' : ''}`]];
     if (test) { facts.push(['Thời gian làm bài', m.timeLimit + ' phút'], ['Số lần làm', '1 lần']); if (m.openAt) facts.push(['Mở từ', fmtTime(m.openAt)]); if (m.closeAt) facts.push(['Đóng lúc', fmtTime(m.closeAt)]); }
     else facts.push(['Hình thức', 'Không giới hạn thời gian, xem đáp án ngay']);
     $('info-facts').innerHTML = facts.map(([k, v]) => `<div class="rounded-xl bg-slate-900 border border-slate-800 p-2"><div class="text-slate-400">${k}</div><div class="font-bold">${esc(v)}</div></div>`).join('');
@@ -66,7 +159,14 @@
     }
     if (!test) {
       $('pr-mcq-wrap').classList.toggle('hidden', !c.mcq); $('pr-tf-wrap').classList.toggle('hidden', !c.tf);
-      $('pr-mcq-n').textContent = c.mcq; $('pr-tf-n').textContent = c.tf; $('pr-mcq').checked = c.mcq > 0; $('pr-tf').checked = c.tf > 0; $('pr-n').value = '';
+      $('pr-mcq-n').textContent = c.mcq; $('pr-tf-n').textContent = c.tf; $('pr-mcq').checked = c.mcq > 0; $('pr-tf').checked = c.tf > 0;
+      if ($('pr-sa-wrap')) {
+        $('pr-sa-wrap').classList.toggle('hidden', !c.sa);
+        $('pr-sa-wrap').classList.toggle('flex', c.sa > 0);
+        if ($('pr-sa-n')) $('pr-sa-n').textContent = c.sa;
+        if ($('pr-sa')) $('pr-sa').checked = c.sa > 0;
+      }
+      $('pr-n').value = '';
     }
     // Trạng thái
     const msg = $('info-msg'), btn = $('btn-start'), who = $('info-who'); msg.classList.add('hidden'); btn.disabled = false; who.classList.remove('hidden');
@@ -89,6 +189,7 @@
     try {
       if (S.mode === 'viewresult') { await loadKey(); await openResultFromSaved(); }
       else if (S.mode === 'autosubmit') { await resumeTest(true); }
+      else if (S.mode === 'resume') { reqFullscreen(); await resumeTest(false); }
       else if (isTest()) { await startTest(); }
       else await startPractice();
     } catch (e) { QM.toast(QM.fbError(e), 'error'); }
@@ -104,75 +205,154 @@
   }
 
   /* ---------- Hiển thị câu hỏi dùng chung ---------- */
-  function reviewHtml(i, q, k, a, num) {
+  function reviewHtml(i, q, k, a, num, perm) {
     const e = k.e;
     if (q.t === 'tf') {
       const str = typeof a === 'string' ? a : '----', ka = QM.arr(k.a), ex = QM.arr(e);
+      const p = validPerm(perm, (q.s || []).length) ? perm : (q.s || []).map((_, j) => j);
       return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
-        q.s.map((t, j) => { const ch = str.charAt(j), ok = (ch === 'T' && ka[j] === true) || (ch === 'F' && ka[j] === false); return `<div class="text-xs p-2 rounded-lg border ${ok ? 'border-emerald-700 bg-emerald-950/40' : 'border-rose-700 bg-rose-950/40'}"><b>${YL[j]})</b> ${esc(t)}<div class="mt-1">Em chọn: <b>${ch === 'T' ? 'Đúng' : ch === 'F' ? 'Sai' : 'chưa chọn'}</b> • Đáp án: <b class="${ka[j] ? 'text-emerald-300' : 'text-rose-300'}">${ka[j] ? 'Đúng' : 'Sai'}</b></div>${ex[j] ? `<div class="mt-1 text-slate-300 italic">💡 ${esc(ex[j])}</div>` : ''}</div>`; }).join('') + '</div>';
+        p.map((orig, d) => { const t = q.s[orig], ch = str.charAt(orig), ok = (ch === 'T' && ka[orig] === true) || (ch === 'F' && ka[orig] === false); return `<div class="text-xs p-2 rounded-lg border ${ok ? 'border-emerald-700 bg-emerald-950/40' : 'border-rose-700 bg-rose-950/40'}"><b>${YL[d]})</b> ${esc(t)}<div class="mt-1">Em chọn: <b>${ch === 'T' ? 'Đúng' : ch === 'F' ? 'Sai' : 'chưa chọn'}</b> • Đáp án: <b class="${ka[orig] ? 'text-emerald-300' : 'text-rose-300'}">${ka[orig] ? 'Đúng' : 'Sai'}</b></div>${ex[orig] ? `<div class="mt-1 text-slate-300 italic">💡 ${esc(ex[orig])}</div>` : ''}</div>`; }).join('') + '</div>';
     }
+    if (isSa(q)) {
+      const has = a !== undefined && String(a).trim() !== '', ok = has && QM.matchSa(a, k.a);
+      const ansTxt = Array.isArray(k.a) ? k.a.join(' hoặc ') : String(k.a == null ? '' : k.a);
+      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
+        `<div class="text-xs p-2.5 rounded-lg border ${ok ? 'border-emerald-600 bg-emerald-950/50 text-emerald-100' : 'border-rose-600 bg-rose-950/50 text-rose-100'}">Em trả lời: <b>${has ? esc(a) : '(chưa trả lời)'}</b>${ok ? ' ✓' : ' ✗'} • Đáp án đúng: <b class="text-emerald-300">${esc(ansTxt)}</b></div>` +
+        (e ? `<p class="text-[11px] text-slate-400 italic">💡 ${esc(e)}</p>` : '') + '</div>';
+    }
+    const p = validPerm(perm, (q.o || []).length) ? perm : (q.o || []).map((_, j) => j);
     return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
-      q.o.map((o, j) => `<div class="text-xs p-2 rounded-lg border ${j === k.a ? 'border-emerald-600 bg-emerald-950/50 text-emerald-100' : (j === a ? 'border-rose-600 bg-rose-950/50 text-rose-100' : 'border-slate-800 text-slate-300')}"><b>${L[j]}.</b> ${esc(o)}${j === k.a ? ' ✓' : ''}${j === a && j !== k.a ? ' ✗ (em chọn)' : ''}${j === a && j === k.a ? ' (em chọn)' : ''}</div>`).join('') +
+      p.map((orig, d) => { const o = q.o[orig]; return `<div class="text-xs p-2 rounded-lg border ${orig === k.a ? 'border-emerald-600 bg-emerald-950/50 text-emerald-100' : (orig === a ? 'border-rose-600 bg-rose-950/50 text-rose-100' : 'border-slate-800 text-slate-300')}"><b>${L[d]}.</b> ${esc(o)}${orig === k.a ? ' ✓' : ''}${orig === a && orig !== k.a ? ' ✗ (em chọn)' : ''}${orig === a && orig === k.a ? ' (em chọn)' : ''}</div>`; }).join('') +
       (a === undefined ? '<div class="text-xs text-amber-300">Em chưa trả lời câu này.</div>' : '') + (e ? `<p class="text-[11px] text-slate-400 italic">💡 ${esc(e)}</p>` : '') + '</div>';
+  }
+
+  function renderReviewByParts(items, ans) {
+    return PARTS.map(pt => {
+      const g = items.filter(it => it.part === pt.id);
+      if (!g.length) return '';
+      return `<div class="space-y-2">${partHeaderHtml(pt.id, g.length)}${g.map(it => reviewHtml(it.i, S.qs[it.i], S.key[it.i] || {}, ans['q' + it.i], it.numInPart, it.perm)).join('')}</div>`;
+    }).join('');
   }
 
   /* ---------- TỰ LUYỆN ---------- */
   async function startPractice() {
-    if (!$('pr-mcq').checked && !$('pr-tf').checked) return QM.toast('Em hãy chọn ít nhất một loại câu hỏi.', 'error');
+    const useMcq = $('pr-mcq').checked, useTf = $('pr-tf').checked, useSa = !!($('pr-sa') && $('pr-sa').checked);
+    if (!useMcq && !useTf && !useSa) return QM.toast('Em hãy chọn ít nhất một loại câu hỏi.', 'error');
     await loadKey();
-    let idx = S.qs.map((q, i) => i).filter(i => (S.qs[i].t === 'tf' ? $('pr-tf').checked : $('pr-mcq').checked));
-    idx = QM.shuffle(idx);
-    const n = parseInt($('pr-n').value, 10); if (n > 0) idx = idx.slice(0, n);
+    const doShuffle = S.meta.shuffle !== false;
+    const groups = { p1: [], p2: [], p3: [] };
+    S.qs.forEach((q, i) => {
+      const pid = partIdOf(q);
+      if ((pid === 'p1' && useMcq) || (pid === 'p2' && useTf) || (pid === 'p3' && useSa)) groups[pid].push(i);
+    });
+    PARTS.forEach(pt => { if (doShuffle && groups[pt.id].length > 1) groups[pt.id] = QM.shuffle(groups[pt.id]); });
+    const totalAvail = groups.p1.length + groups.p2.length + groups.p3.length;
+    const n = parseInt($('pr-n').value, 10);
+    if (n > 0 && n < totalAvail) {
+      const active = PARTS.map(pt => pt.id).filter(id => groups[id].length > 0);
+      const quota = { p1: 0, p2: 0, p3: 0 };
+      let rem = n;
+      if (n >= active.length) { active.forEach(id => { quota[id] = 1; rem--; }); }
+      while (rem > 0) {
+        let best = null, bestRatio = -1;
+        active.forEach(id => {
+          if (quota[id] >= groups[id].length) return;
+          const ratio = groups[id].length / totalAvail - quota[id] / n;
+          if (ratio > bestRatio) { bestRatio = ratio; best = id; }
+        });
+        if (!best) break;
+        quota[best]++; rem--;
+      }
+      active.forEach(id => { groups[id] = groups[id].slice(0, quota[id]); });
+    }
+    const items = [];
+    PARTS.forEach(pt => {
+      const list = groups[pt.id];
+      list.forEach((qi, k) => items.push({ i: qi, part: pt.id, numInPart: k + 1, totalInPart: list.length, perm: makePerm(S.qs[qi], doShuffle) }));
+    });
+    if (!items.length) return QM.toast('Em hãy chọn ít nhất một loại câu hỏi.', 'error');
     S.profile = profile();
-    S.pr = { items: idx.map(i => ({ i, perm: S.qs[i].t === 'tf' ? null : QM.shuffle([0, 1, 2, 3]) })), pos: 0, ans: {}, sel: null, checked: false };
+    S.pr = { items, pos: 0, ans: {}, sel: null, checked: false };
     show('practice'); renderPr();
   }
   function curScore() { const r = QM.scoreAssign(S.qs, S.key, S.pr.ans, { onlyAnswered: true }); return r; }
   function renderPr() {
-    const P = S.pr, it = P.items[P.pos], q = S.qs[it.i], k = S.key[it.i] || {};
-    P.checked = false; P.sel = q.t === 'tf' ? [null, null, null, null] : null;
-    $('pr-prog').textContent = `Câu ${P.pos + 1}/${P.items.length}`;
+    const P = S.pr, it = P.items[P.pos], q = S.qs[it.i], pm = partMeta(it.part);
+    const numParts = new Set(P.items.map(x => x.part)).size;
+    P.checked = false;
+    P.sel = q.t === 'tf' ? Array((q.s || []).length || 4).fill(null) : (isSa(q) ? '' : null);
+    $('pr-prog').textContent = numParts > 1 ? `${pm.roman} • Câu ${it.numInPart}/${it.totalInPart} (${P.pos + 1}/${P.items.length})` : `${pm.roman} • Câu ${it.numInPart}/${it.totalInPart}`;
     const sc = curScore(); $('pr-score').textContent = `Đúng ${sc.nOk}/${Object.keys(P.ans).length}`;
-    $('pr-type').textContent = q.t === 'tf' ? 'CÂU ĐÚNG/SAI: chọn Đúng hoặc Sai cho từng ý' : 'CÂU NHIỀU LỰA CHỌN: chọn 1 đáp án đúng';
-    $('pr-q').textContent = q.q;
-    $('pr-fb').classList.add('hidden'); $('pr-next').classList.add('hidden'); $('pr-check').classList.toggle('hidden', q.t !== 'tf'); $('pr-check').disabled = true;
-    $('pr-next').textContent = P.pos === P.items.length - 1 ? '🏁 Xem kết quả' : 'Câu tiếp ➡️';
+    $('pr-type').textContent = q.t === 'tf'
+      ? 'PHẦN II. TRẮC NGHIỆM ĐÚNG SAI — chọn Đúng hoặc Sai cho từng ý'
+      : (isSa(q) ? 'PHẦN III. TRẢ LỜI NGẮN — nhập đáp án của em' : 'PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN — chọn 1 đáp án đúng');
+    $('pr-q').textContent = `Câu ${it.numInPart}. ` + q.q;
+    $('pr-fb').classList.add('hidden'); $('pr-next').classList.add('hidden');
+    const needCheckBtn = q.t === 'tf' || isSa(q);
+    $('pr-check').classList.toggle('hidden', !needCheckBtn); $('pr-check').disabled = true;
+    const nextItem = P.items[P.pos + 1];
+    $('pr-next').textContent = !nextItem ? '🏁 Xem kết quả' : (nextItem.part !== it.part ? `Sang ${partMeta(nextItem.part).roman} ➡️` : 'Câu tiếp ➡️');
     if (q.t === 'tf') {
-      $('pr-body').innerHTML = q.s.map((t, j) => `<div class="p-3 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2" data-row="${j}"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[j]})</b> ${esc(t)}</span><span class="flex gap-2"><button class="tfb" data-j="${j}" data-v="T">Đúng</button><button class="tfb" data-j="${j}" data-v="F">Sai</button></span></div>`).join('');
+      $('pr-body').innerHTML = it.perm.map((orig, d) => `<div class="p-3 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2" data-row="${d}"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[d]})</b> ${esc(q.s[orig])}</span><span class="flex gap-2"><button class="tfb" data-orig="${orig}" data-v="T">Đúng</button><button class="tfb" data-orig="${orig}" data-v="F">Sai</button></span></div>`).join('');
+    } else if (isSa(q)) {
+      $('pr-body').innerHTML = '<input id="pr-sa-inp" type="text" maxlength="60" autocomplete="off" class="inp" placeholder="Nhập đáp án ngắn gọn...">';
     } else {
       $('pr-body').innerHTML = it.perm.map((orig, d) => `<button class="opt" data-orig="${orig}"><b>${L[d]}.</b> ${esc(q.o[orig])}</button>`).join('');
     }
   }
   function prFeedback(html, good) { const f = $('pr-fb'); f.className = 'p-3 rounded-xl text-sm space-y-1 ' + (good ? 'bg-emerald-950/50 border border-emerald-700 text-emerald-100' : 'bg-rose-950/40 border border-rose-700 text-rose-100'); f.innerHTML = html; f.classList.remove('hidden'); }
+  $('pr-body').addEventListener('input', e => {
+    const P = S.pr; if (!P || P.checked || e.target.id !== 'pr-sa-inp') return;
+    P.sel = e.target.value; $('pr-check').disabled = !String(P.sel).trim();
+  });
+  $('pr-body').addEventListener('keydown', e => {
+    const P = S.pr; if (!P || P.checked || e.target.id !== 'pr-sa-inp') return;
+    if (e.key === 'Enter' && !$('pr-check').disabled) { e.preventDefault(); $('pr-check').click(); }
+  });
   $('pr-body').addEventListener('click', e => {
     const P = S.pr; if (!P || P.checked) return;
     const it = P.items[P.pos], q = S.qs[it.i], k = S.key[it.i] || {};
     const ob = e.target.closest('.opt');
-    if (ob && q.t !== 'tf') {
+    if (ob && q.t !== 'tf' && !isSa(q)) {
       const orig = parseInt(ob.dataset.orig, 10); P.checked = true; P.ans['q' + it.i] = orig;
       const ok = orig === k.a;
       $('pr-body').querySelectorAll('.opt').forEach(b => { b.disabled = true; const o = parseInt(b.dataset.orig, 10); if (o === k.a) b.classList.add('ok'); else if (o === orig) b.classList.add('bad'); });
-      prFeedback((ok ? '🎉 <b>Chính xác!</b>' : `😢 <b>Chưa đúng.</b> Đáp án đúng: <b>${esc(q.o[k.a])}</b>`) + (k.e ? `<div class="text-xs italic opacity-90">💡 ${esc(k.e)}</div>` : ''), ok);
+      const okDisp = it.perm ? it.perm.indexOf(k.a) : -1;
+      const okLbl = (okDisp >= 0 ? L[okDisp] + '. ' : '') + esc(q.o[k.a]);
+      prFeedback((ok ? '🎉 <b>Chính xác!</b>' : `😢 <b>Chưa đúng.</b> Đáp án đúng: <b>${okLbl}</b>`) + (k.e ? `<div class="text-xs italic opacity-90">💡 ${esc(k.e)}</div>` : ''), ok);
       if (ok) QM.sound.correct(); else QM.sound.wrong();
       $('pr-next').classList.remove('hidden'); $('pr-score').textContent = `Đúng ${curScore().nOk}/${Object.keys(P.ans).length}`;
       return;
     }
     const tb = e.target.closest('.tfb');
     if (tb && q.t === 'tf') {
-      const j = parseInt(tb.dataset.j, 10); P.sel[j] = tb.dataset.v;
-      $('pr-body').querySelectorAll(`.tfb[data-j="${j}"]`).forEach(b => b.classList.toggle('sel', b.dataset.v === tb.dataset.v));
+      const orig = parseInt(tb.dataset.orig, 10); P.sel[orig] = tb.dataset.v;
+      $('pr-body').querySelectorAll(`.tfb[data-orig="${orig}"]`).forEach(b => b.classList.toggle('sel', b.dataset.v === tb.dataset.v));
       $('pr-check').disabled = P.sel.some(x => !x);
     }
   });
   $('pr-check').onclick = () => {
-    const P = S.pr, it = P.items[P.pos], q = S.qs[it.i], k = S.key[it.i] || {}, ka = QM.arr(k.a), ex = QM.arr(k.e);
-    if (P.checked || P.sel.some(x => !x)) return; P.checked = true;
+    const P = S.pr, it = P.items[P.pos], q = S.qs[it.i], k = S.key[it.i] || {};
+    if (P.checked) return;
+    if (isSa(q)) {
+      if (!String(P.sel || '').trim()) return;
+      P.checked = true; P.ans['q' + it.i] = String(P.sel).trim();
+      const ok = QM.matchSa(P.sel, k.a);
+      if ($('pr-sa-inp')) $('pr-sa-inp').disabled = true;
+      const ansTxt = Array.isArray(k.a) ? k.a.join(' hoặc ') : String(k.a == null ? '' : k.a);
+      prFeedback((ok ? '🎉 <b>Chính xác!</b>' : `😢 <b>Chưa đúng.</b> Đáp án đúng: <b>${esc(ansTxt)}</b>`) + (k.e ? `<div class="text-xs italic opacity-90">💡 ${esc(k.e)}</div>` : ''), ok);
+      if (ok) QM.sound.correct(); else QM.sound.wrong();
+      $('pr-check').classList.add('hidden'); $('pr-next').classList.remove('hidden'); $('pr-score').textContent = `Đúng ${curScore().nOk}/${Object.keys(P.ans).length}`;
+      return;
+    }
+    const ka = QM.arr(k.a), ex = QM.arr(k.e);
+    if (P.sel.some(x => !x)) return; P.checked = true;
     P.ans['q' + it.i] = P.sel.join('');
     let c = 0; const lines = [];
-    P.sel.forEach((v, j) => {
-      const ok = (v === 'T') === ka[j]; if (ok) c++;
-      $('pr-body').querySelectorAll(`.tfb[data-j="${j}"]`).forEach(b => { b.disabled = true; b.classList.remove('sel'); const bv = b.dataset.v === 'T'; if (bv === ka[j]) b.classList.add('ok'); else if (b.dataset.v === v) b.classList.add('bad'); });
-      lines.push(`<div class="text-xs"><b>${YL[j]})</b> ${ka[j] ? 'ĐÚNG' : 'SAI'}${ok ? ' ✓' : ' ✗'}${ex[j] ? ' — ' + esc(ex[j]) : ''}</div>`);
+    it.perm.forEach((orig, d) => {
+      const v = P.sel[orig], ok = (v === 'T') === ka[orig]; if (ok) c++;
+      $('pr-body').querySelectorAll(`.tfb[data-orig="${orig}"]`).forEach(b => { b.disabled = true; b.classList.remove('sel'); const bv = b.dataset.v === 'T'; if (bv === ka[orig]) b.classList.add('ok'); else if (b.dataset.v === v) b.classList.add('bad'); });
+      lines.push(`<div class="text-xs"><b>${YL[d]})</b> ${ka[orig] ? 'ĐÚNG' : 'SAI'}${ok ? ' ✓' : ' ✗'}${ex[orig] ? ' — ' + esc(ex[orig]) : ''}</div>`);
     });
     prFeedback(`<b>${c}/4 ý đúng</b> (${c === 4 ? 'trọn điểm' : 'điểm từng phần: ' + [0, 10, 25, 50, 100][c] + '% điểm câu'})` + lines.join(''), c >= 3);
     if (c === 4) QM.sound.correct(); else QM.sound.wrong();
@@ -187,9 +367,12 @@
     $('rs-detail').textContent = `Đúng hoàn toàn ${r.nOk}/${P.items.length} câu`;
     $('rs-note').textContent = 'Điểm tính theo thang 10 (câu đúng/sai được tính điểm từng phần).';
     $('btn-again').classList.remove('hidden');
-    // Xem lại các câu chưa đúng hoàn toàn
-    const wrong = P.items.map((it, n) => ({ it, n, d: r.detail[it.i] })).filter(x => x.d && ((x.d.type === 'mcq' && !x.d.ok) || (x.d.type === 'tf' && x.d.c < 4)));
-    $('rs-review').innerHTML = wrong.length ? '<h3 class="font-bold text-sm text-amber-300">Các câu em cần xem lại</h3>' + wrong.map(x => reviewHtml(x.it.i, S.qs[x.it.i], S.key[x.it.i] || {}, P.ans['q' + x.it.i], x.n + 1)).join('') : '<div class="text-center text-emerald-300 font-bold">Em làm đúng hết tất cả các câu! 🎉</div>';
+    // Xem lại các câu chưa đúng hoàn toàn (giữ đúng thứ tự Phần I -> Phần II -> Phần III và thứ tự phương án đã làm)
+    const wrong = P.items.filter(it => {
+      const d = r.detail[it.i];
+      return d && ((d.type === 'mcq' && !d.ok) || (d.type === 'sa' && !d.ok) || (d.type === 'tf' && d.c < 4));
+    });
+    $('rs-review').innerHTML = wrong.length ? '<h3 class="font-bold text-sm text-amber-300">Các câu em cần xem lại</h3>' + renderReviewByParts(wrong, P.ans) : '<div class="text-center text-emerald-300 font-bold">Em làm đúng hết tất cả các câu! 🎉</div>';
     show('result'); QM.sound.cheer();
     // Ghi nhận cho thầy cô (nếu em nhập tên)
     if (S.profile && S.profile.name) {
@@ -303,6 +486,7 @@
     const lockMsg = lm > 0 ? (lm >= 99 ? '\n\n🔒 Lưu ý: Hệ thống sẽ bật Toàn màn hình và ghi nhận mọi lần em rời màn hình thi.' : `\n\n🔒 Lưu ý: Hệ thống sẽ khóa Toàn màn hình. Nếu em thoát màn hình hoặc mở ứng dụng khác quá ${lm} lần, bài thi sẽ tự động bị thu!`) : '';
     if (!confirm(`Bắt đầu làm bài? Đồng hồ ${S.meta.timeLimit} phút sẽ chạy ngay và em chỉ được làm 1 lần.${lockMsg}`)) return;
     reqFullscreen();
+    try { ['qm_lay_', 'qm_ord_', 'qm_ans_', 'qm_vio_'].forEach(k => localStorage.removeItem(k + S.code + S.uid)); } catch (e) { }
     await ref('subs/' + S.uid).update({ name: p.name, cls: p.cls });
     await ref('subs/' + S.uid + '/att/a1').set({ st: QM.TS() });
     await resumeTest(false);
@@ -315,15 +499,20 @@
     S.vio = Math.max(a1.vio || 0, savedVio); S.vauto = !!a1.vauto;
     try { Object.assign(S.ans, JSON.parse(localStorage.getItem('qm_ans_' + S.code + S.uid) || '{}')); } catch (e) { }
     if (autoSubmit) { await submitTest(true); return; }
-    // thứ tự câu hỏi (giữ nguyên khi tải lại trang)
-    let ord = null; try { ord = JSON.parse(localStorage.getItem('qm_ord_' + S.code + S.uid) || 'null'); } catch (e) { }
-    if (!ord || ord.length !== S.qs.length) { ord = S.qs.map((q, i) => i); if (S.meta.shuffle) ord = QM.shuffle(ord); try { localStorage.setItem('qm_ord_' + S.code + S.uid, JSON.stringify(ord)); } catch (e) { } }
-    S.order = ord; S.submitted = false;
+    // Giữ cố định thứ tự các phần (Phần I -> Phần II -> Phần III), chỉ đảo câu và phương án trong từng phần (lưu nguyên khi tải lại trang)
+    S.layout = getTestLayout(true);
+    S.order = S.layout.map(x => x.i); S.submitted = false;
     $('te-title').textContent = S.meta.title; $('te-total').textContent = S.qs.length;
-    $('te-list').innerHTML = S.order.map((i, n) => {
-      const q = S.qs[i];
-      if (q.t === 'tf') return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-amber-300 text-[11px] mr-1">[Đúng/Sai]</span>Câu ${n + 1}. ${esc(q.q)}</p>${q.s.map((t, j) => `<div class="p-2.5 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[j]})</b> ${esc(t)}</span><span class="flex gap-2"><button class="tfb" data-qi="${i}" data-j="${j}" data-v="T">Đúng</button><button class="tfb" data-qi="${i}" data-j="${j}" data-v="F">Sai</button></span></div>`).join('')}</div>`;
-      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line">Câu ${n + 1}. ${esc(q.q)}</p>${q.o.map((o, j) => `<button class="opt" data-qi="${i}" data-o="${j}"><b>${L[j]}.</b> ${esc(o)}</button>`).join('')}</div>`;
+    $('te-list').innerHTML = PARTS.map(pt => {
+      const group = S.layout.filter(it => it.part === pt.id);
+      if (!group.length) return '';
+      const cards = group.map(it => {
+        const i = it.i, q = S.qs[i], num = it.numInPart;
+        if (q.t === 'tf') return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-amber-300 text-[11px] mr-1">[Đúng/Sai]</span>Câu ${num}. ${esc(q.q)}</p>${it.perm.map((orig, d) => `<div class="p-2.5 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[d]})</b> ${esc(q.s[orig])}</span><span class="flex gap-2"><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="T">Đúng</button><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="F">Sai</button></span></div>`).join('')}</div>`;
+        if (isSa(q)) return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-purple-300 text-[11px] mr-1">[Trả lời ngắn]</span>Câu ${num}. ${esc(q.q)}</p><input type="text" maxlength="60" autocomplete="off" class="inp sa-inp" data-qi="${i}" placeholder="Nhập đáp án ngắn gọn..."></div>`;
+        return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${it.perm.map((orig, d) => `<button class="opt" data-qi="${i}" data-orig="${orig}"><b>${L[d]}.</b> ${esc(q.o[orig])}</button>`).join('')}</div>`;
+      }).join('');
+      return `<div class="space-y-3">${partHeaderHtml(pt.id, group.length)}${cards}</div>`;
     }).join('');
     paintTest(); show('test');
     $('hd-timer').classList.remove('hidden'); $('hd-timer').classList.add('flex');
@@ -335,18 +524,36 @@
     S.qs.forEach((q, i) => {
       const a = S.ans['q' + i], box = document.querySelector(`#te-list [data-q="${i}"]`); if (!box) return;
       if (q.t === 'tf') {
-        const str = typeof a === 'string' ? a : '----'; if (/[TF]/.test(str) && !str.includes('-')) done++;
-        box.querySelectorAll('.tfb').forEach(b => b.classList.toggle('sel', str.charAt(+b.dataset.j) === b.dataset.v));
-      } else { if (a !== undefined) done++; box.querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', parseInt(b.dataset.o, 10) === a)); }
+        const len = (q.s || []).length || 4, str = typeof a === 'string' ? a : '-'.repeat(len);
+        if (/[TF]/.test(str) && !str.includes('-') && str.length >= len) done++;
+        box.querySelectorAll('.tfb').forEach(b => b.classList.toggle('sel', str.charAt(+b.dataset.orig) === b.dataset.v));
+      } else if (isSa(q)) {
+        const val = a === undefined ? '' : String(a);
+        if (val.trim()) done++;
+        const inp = box.querySelector('.sa-inp');
+        if (inp && document.activeElement !== inp && inp.value !== val) inp.value = val;
+      } else {
+        if (a !== undefined) done++;
+        box.querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', parseInt(b.dataset.orig, 10) === a));
+      }
     });
     $('te-done').textContent = done; return done;
   }
   $('te-list').addEventListener('click', e => {
     if (S.submitted) return;
     const ob = e.target.closest('.opt'), tb = e.target.closest('.tfb');
-    if (ob) S.ans['q' + ob.dataset.qi] = parseInt(ob.dataset.o, 10);
-    else if (tb) { const key = 'q' + tb.dataset.qi, cur = (typeof S.ans[key] === 'string' ? S.ans[key] : '----').split(''); cur[+tb.dataset.j] = tb.dataset.v; S.ans[key] = cur.join(''); }
-    else return;
+    if (ob) S.ans['q' + ob.dataset.qi] = parseInt(ob.dataset.orig, 10);
+    else if (tb) {
+      const qi = +tb.dataset.qi, len = (S.qs[qi] && S.qs[qi].s && S.qs[qi].s.length) || 4;
+      const key = 'q' + qi, base = typeof S.ans[key] === 'string' && S.ans[key].length === len ? S.ans[key] : '-'.repeat(len);
+      const cur = base.split(''); cur[+tb.dataset.orig] = tb.dataset.v; S.ans[key] = cur.join('');
+    } else return;
+    paintTest(); scheduleSave();
+  });
+  $('te-list').addEventListener('input', e => {
+    if (S.submitted || !e.target.classList.contains('sa-inp')) return;
+    const qi = e.target.dataset.qi, v = e.target.value;
+    if (v.trim()) S.ans['q' + qi] = v.trim(); else delete S.ans['q' + qi];
     paintTest(); scheduleSave();
   });
   function scheduleSave() {
@@ -462,7 +669,8 @@
       return;
     }
     $('rs-note').textContent = 'Điểm tính theo thang 10 (câu đúng/sai tính điểm từng phần). Điểm chính thức do thầy cô xác nhận.';
-    $('rs-review').innerHTML = '<h3 class="font-bold text-sm text-purple-300">Xem lại các câu trả lời đã làm &amp; đáp án</h3>' + S.qs.map((q, i) => reviewHtml(i, q, S.key[i] || {}, ans['q' + i], i + 1)).join('');
+    const lay = (S.layout && S.layout.length === S.qs.length) ? S.layout : getTestLayout(false);
+    $('rs-review').innerHTML = '<h3 class="font-bold text-sm text-purple-300">Xem lại các câu trả lời đã làm &amp; đáp án</h3>' + renderReviewByParts(lay, ans);
   }
   function showTestResult(ans, att) {
     const r = QM.scoreAssign(S.qs, S.key, ans, {});
