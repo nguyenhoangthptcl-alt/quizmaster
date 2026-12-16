@@ -252,4 +252,194 @@
     if (e && /permission_denied/i.test(e.message || '')) return map.PERMISSION_DENIED;
     return (e && e.message) || 'Lỗi không xác định';
   };
+
+  // ---------- Hình ảnh câu hỏi (Kho hình SGK Kết nối tri thức + SVG kỹ thuật + Ảnh chụp) ----------
+  const _svgCache = {};
+  QM.sanitizeSvg = function (raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const m = raw.match(/<svg[\s\S]*?<\/svg>/i);
+    if (!m) return '';
+    let s = m[0]
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+      .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\b(href|xlink:href)\s*=\s*["']\s*(javascript:|https?:)[^"']*["']/gi, '');
+    if (!/\bxmlns\s*=/.test(s)) s = s.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+    const vb = s.match(/\bviewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i);
+    const w = (vb && parseFloat(vb[1])) || 480, h = (vb && parseFloat(vb[2])) || 230;
+    if (!/\bviewBox\s*=/i.test(s)) s = s.replace(/^<svg\b/i, `<svg viewBox="0 0 ${w} ${h}"`);
+    if (!/^<svg[^>]*\bwidth\s*=/i.test(s)) s = s.replace(/^<svg\b/i, `<svg width="${Math.round(w)}" height="${Math.round(h)}"`);
+    if (!/<rect[^>]*width\s*=\s*["'](100%|4\d\d|5\d\d)/i.test(s)) {
+      s = s.replace(/(<svg[^>]*>)/i, `$1<rect width="${w}" height="${h}" rx="8" fill="#ffffff"/>`);
+    }
+    if (typeof DOMParser !== 'undefined') {
+      try {
+        const doc = new DOMParser().parseFromString(s, 'image/svg+xml');
+        if (doc.querySelector && doc.querySelector('parsererror')) return '';
+      } catch (e) { return ''; }
+    }
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+  };
+
+  QM.normalizeImageRef = function (r) {
+    if (!r) return '';
+    if (typeof r === 'object') {
+      const fid = r.figureId || r.hinhId || r.sgkId || r.image || r.img || '';
+      if (fid) return QM.normalizeImageRef(String(fid));
+      if (r.svg || r.hinhSvg) return QM.sanitizeSvg(String(r.svg || r.hinhSvg));
+      return '';
+    }
+    const s = String(r).trim();
+    if (!s) return '';
+    if (window.SGKFigures) {
+      const fig = window.SGKFigures.get(s);
+      if (fig) return 'sgk:' + fig.id;
+    }
+    if (/^sgk:[a-z0-9_-]+$/i.test(s)) return window.SGKFigures && window.SGKFigures.get(s) ? s : '';
+    if (/<svg[\s>]/i.test(s)) return QM.sanitizeSvg(s);
+    if (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(s)) return s;
+    if (/^(https?:\/\/|assets\/|sgk\/)/i.test(s)) return s;
+    return '';
+  };
+
+  QM.resolveImage = function (imgRef) {
+    if (!imgRef || typeof imgRef !== 'string') return null;
+    const s = imgRef.trim();
+    if (!s) return null;
+    if (s.startsWith('sgk:') || (window.SGKFigures && window.SGKFigures.get(s))) {
+      const fig = window.SGKFigures && window.SGKFigures.get(s);
+      if (!fig) return null;
+      if (!_svgCache[fig.id]) _svgCache[fig.id] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fig.svg);
+      return { src: _svgCache[fig.id], caption: fig.caption || '', label: fig.label || '', isSgk: true, id: fig.id };
+    }
+    if (/<svg[\s>]/i.test(s)) {
+      const uri = QM.sanitizeSvg(s);
+      return uri ? { src: uri, caption: 'Hình minh họa dữ kiện câu hỏi', label: '', isSgk: false } : null;
+    }
+    if (/^(data:image\/|https?:\/\/|assets\/|sgk\/)/i.test(s)) {
+      return { src: s, caption: '', label: '', isSgk: false };
+    }
+    return null;
+  };
+
+  QM.questionImageHtml = function (imgRef, opt) {
+    const info = QM.resolveImage(imgRef);
+    if (!info) return '';
+    opt = opt || {};
+    const maxH = opt.maxH || 'max-h-56 sm:max-h-64';
+    const cap = opt.hideCaption ? '' : (info.caption || '');
+    return `<figure class="qm-fig my-2 flex flex-col items-center">` +
+      `<div class="bg-white rounded-xl p-2 border border-slate-300 shadow-sm max-w-full inline-block cursor-zoom-in" data-qm-zoom="1" title="Bấm vào hình để phóng to">` +
+      `<img src="${QM.escapeHtml(info.src)}" alt="Hình minh họa" class="${maxH} w-auto mx-auto object-contain select-none"></div>` +
+      (cap ? `<figcaption class="text-[11px] text-slate-400 italic mt-1 text-center">${QM.escapeHtml(cap)}</figcaption>` : '') +
+      `</figure>`;
+  };
+
+  // Phóng to hình ngay trong trang (z-40, không thoát Fullscreen và không gây blur cửa sổ khi thi khóa màn hình)
+  QM.zoomImage = function (src, caption) {
+    if (!src || typeof document === 'undefined') return;
+    let ov = document.getElementById('qm-img-zoom');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'qm-img-zoom';
+      ov.className = 'fixed inset-0 z-40 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 cursor-zoom-out';
+      ov.onclick = () => ov.classList.add('hidden');
+      document.body.appendChild(ov);
+    }
+    ov.innerHTML = `<div class="bg-white rounded-2xl p-3 sm:p-4 max-w-4xl max-h-[85vh] shadow-2xl flex flex-col items-center">` +
+      `<img src="${QM.escapeHtml(src)}" alt="Phóng to hình" class="max-h-[75vh] w-auto object-contain">` +
+      (caption ? `<div class="text-xs text-slate-600 italic mt-2 text-center">${QM.escapeHtml(caption)}</div>` : '') +
+      `</div><div class="text-xs text-slate-200 mt-2">Bấm bất kỳ đâu để đóng</div>`;
+    ov.classList.remove('hidden');
+  };
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', function (e) {
+      const z = e.target && e.target.closest && e.target.closest('[data-qm-zoom]');
+      if (!z) return;
+      const im = z.querySelector('img');
+      const cap = z.parentElement && z.parentElement.querySelector('figcaption');
+      if (im && im.src) QM.zoomImage(im.src, cap ? cap.textContent : '');
+    });
+  }
+
+  // Nén file ảnh giáo viên tải lên / dán từ clipboard để lưu gọn nhẹ trên Firebase (~25-50 KB)
+  QM.compressImageFile = function (file, maxDim) {
+    maxDim = maxDim || 740;
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('Chưa có tệp ảnh.'));
+      if (/svg/i.test(file.type || '') || /\.svg$/i.test(file.name || '')) {
+        const fr = new FileReader();
+        fr.onload = () => {
+          const uri = QM.sanitizeSvg(String(fr.result || ''));
+          if (uri) resolve(uri); else reject(new Error('Tệp SVG không hợp lệ.'));
+        };
+        fr.onerror = () => reject(new Error('Không đọc được tệp SVG.'));
+        fr.readAsText(file, 'utf-8');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          URL.revokeObjectURL(url);
+          let w = img.naturalWidth || img.width || 480, h = img.naturalHeight || img.height || 260;
+          if (w > maxDim || h > maxDim) {
+            const r = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * r)); h = Math.max(1, Math.round(h * r));
+          }
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL('image/jpeg', 0.84));
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Không tải được hình ảnh này.')); };
+      img.src = url;
+    });
+  };
+
+  // Kết xuất mọi định dạng hình (sgk:..., SVG, JPEG/PNG) thành PNG ArrayBuffer sắc nét để nhúng vào Word (.docx)
+  QM.imageToPngBytes = function (imgRef, maxWidthDoc) {
+    maxWidthDoc = maxWidthDoc || 340;
+    return new Promise(resolve => {
+      const info = QM.resolveImage(imgRef);
+      if (!info || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 500, nh = img.naturalHeight || img.height || 240;
+          const scaleDoc = Math.min(maxWidthDoc / nw, 195 / nh, 1);
+          const dispW = Math.max(120, Math.round(nw * (nw < maxWidthDoc ? Math.min(maxWidthDoc / nw, 1.1) : scaleDoc)));
+          const dispH = Math.max(60, Math.round(nh * (dispW / nw)));
+          const hi = 2; // 2x DPI để in Word rõ nét
+          const cv = document.createElement('canvas');
+          cv.width = dispW * hi; cv.height = dispH * hi;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.drawImage(img, 0, 0, cv.width, cv.height);
+          if (cv.toBlob) {
+            cv.toBlob(async blob => {
+              if (!blob) return resolve(null);
+              const ab = await blob.arrayBuffer();
+              resolve({ data: ab, width: dispW, height: dispH });
+            }, 'image/png');
+          } else {
+            const b64 = cv.toDataURL('image/png').split(',')[1] || '';
+            const bin = atob(b64), u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            resolve({ data: u8.buffer, width: dispW, height: dispH });
+          }
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = info.src;
+    });
+  };
 })();

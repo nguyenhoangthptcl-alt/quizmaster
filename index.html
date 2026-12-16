@@ -99,6 +99,7 @@
       <div class="bg-slate-950 p-5 rounded-2xl border border-slate-800 text-center">
         <span class="text-xs font-bold text-purple-400 mb-1 block" id="q-badge"></span>
         <p class="text-base sm:text-lg font-bold text-white leading-snug" id="q-text"></p>
+        <div id="q-img" class="hidden mt-2"></div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="ans-grid"></div>
       <p id="ans-note" class="hidden text-center text-xs text-purple-300 animate-pulse">Đã ghi nhận! Đang chờ các bạn...</p>
@@ -147,6 +148,7 @@
   </footer>
 
   <script src="config.js"></script>
+  <script src="sgk-figures.js"></script>
   <script src="common.js"></script>
   <script>
   (function () {
@@ -267,6 +269,11 @@
       S.qKey = st.qKey; S.curQ = st;
       $('q-badge').textContent = `CÂU ${st.qIndex + 1} / ${st.totalQ}`;
       $('q-text').textContent = st.question.text;
+      if ($('q-img')) {
+        const ih = QM.questionImageHtml ? QM.questionImageHtml(st.question && st.question.image, { maxH: 'max-h-52 sm:max-h-60' }) : '';
+        $('q-img').innerHTML = ih;
+        $('q-img').classList.toggle('hidden', !ih);
+      }
       st.question.options.forEach((o, i) => { $('opt-' + i).textContent = o; });
       const btns = document.querySelectorAll('.ans-btn');
       btns.forEach(b => { b.disabled = false; b.classList.remove('ring-4', 'ring-white', 'opacity-40'); });

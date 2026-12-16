@@ -416,11 +416,55 @@
     return {
       subject: $('ai-subject').value, grade: $('ai-grade').value, count: clampInt($('ai-count').value, 0, 60, 10), countTf: clampInt($('ai-count-tf').value, 0, 20, 0),
       diff: $('ai-diff').value, title: $('ai-topic').value.trim(), text: $('scope-text').value.trim(),
+      useImg: !($('ai-use-img') && !$('ai-use-img').checked),
       sc: S.scope.result, book: S.scope.book, parsed: S.scope.parsedBook
     };
   }
 
-  function buildPrompt(P, quotas, count, existing, lvQuotas) {
+  // Mỗi đề sinh ra có 1 đến 3 câu có sử dụng hình ảnh làm dữ kiện (ưu tiên hình trong SGK Kết nối tri thức)
+  function calcImageQuota(totalQ, enabled) {
+    if (!enabled || totalQ <= 0) return 0;
+    if (totalQ <= 2) return 1;
+    if (totalQ <= 8) return 2;
+    return 3;
+  }
+  function getScopeFigures(P) {
+    if (!window.SGKFigures) return [];
+    const lessons = P.sc && P.sc.res ? P.sc.res.lessons : [];
+    const bookId = P.book ? (P.book.replaces || P.book.id) : '';
+    return SGKFigures.matchForScope({
+      bookId,
+      subject: P.subject,
+      grade: P.grade,
+      lessonNums: lessons.map(l => l.num),
+      text: (P.title || '') + '\n' + (P.text || '')
+    });
+  }
+  function imageRuleLines(availFigs, needImg, isTfMode, count) {
+    if (!needImg || needImg <= 0) return [];
+    const figs = (availFigs || []).slice(0, 8);
+    const nSgk = Math.min(needImg, figs.length);
+    const nSvg = Math.max(0, needImg - nSgk);
+    const lines = [
+      `9. CÂU HỎI CÓ SỬ DỤNG HÌNH ẢNH TRONG SÁCH GIÁO KHOA LÀM DỮ KIỆN (BẮT BUỘC ĐÚNG ${needImg} CÂU TRONG ${count} CÂU CỦA LƯỢT NÀY):`
+    ];
+    if (nSgk > 0) {
+      lines.push(`   - ƯU TIÊN HÌNH SGK KẾT NỐI TRI THỨC: Chọn đúng ${nSgk} câu phù hợp nhất để gắn trường "figureId" lấy từ danh sách hình SGK dưới đây (mỗi mã hình chỉ dùng tối đa 1 lần).`);
+      lines.push(`   - Nội dung ${isTfMode ? 'phần dẫn ("dan") và các ý a, b, c, d' : 'câu hỏi ("question")'} của câu có hình PHẢI bắt buộc học sinh quan sát các kí hiệu (1), (2), (3)..., sơ đồ hoặc thông số có thật trong phần "Mô tả chi tiết trên hình" làm DỮ KIỆN trả lời (ví dụ: "Quan sát sơ đồ/hình vẽ sau, bộ phận (2) là...", "Cho mạch điện như hình vẽ..."). Không hỏi chi tiết không có trên hình.`);
+      lines.push('   - DANH SÁCH HÌNH SGK KẾT NỐI TRI THỨC ĐƯỢC PHÉP DÙNG:');
+      figs.forEach(f => {
+        lines.push(`     * figureId: "${f.id}" (Bài ${f.lessons.join(', ')}) — ${f.aiDesc}`);
+      });
+    }
+    if (nSvg > 0) {
+      lines.push(`   - ${nSgk > 0 ? 'Ngoài ra, tạo thêm' : 'Tạo đúng'} ${nSvg} câu có hình vẽ minh họa kỹ thuật/sơ đồ/biểu đồ kiểu SGK Kết nối tri thức bằng trường "svg": chuỗi XML <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 210">...</svg> tự chứa, nền sáng (#ffffff), nét vẽ đậm rõ (#0f172a, #1d4ed8), cỡ chữ 12-14px tiếng Việt không chồng lấn, đánh dấu (1), (2) hoặc ghi số liệu làm DỮ KIỆN để học sinh đọc hình trả lời (TUYỆT ĐỐI không ghi sẵn đáp án lên hình, không dùng thẻ <script> hay ảnh ngoài).`);
+    }
+    lines.push(`   - Các câu còn lại (${Math.max(0, count - needImg)} câu) KHÔNG có trường "figureId" và KHÔNG có trường "svg".`);
+    return lines;
+  }
+
+  function buildPrompt(P, quotas, count, existing, lvQuotas, imgOpt) {
+    imgOpt = imgOpt || {};
     const lessons = P.sc && P.sc.res ? P.sc.res.lessons : [];
     const bookTitle = P.book ? P.book.title : '';
     const sampleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || 'Nhận biết';
@@ -429,9 +473,9 @@
     lines.push(`PHẠM VI KIẾN THỨC: ${P.sc && P.sc.label ? P.sc.label : P.title}${bookTitle ? ' — ' + bookTitle : ''}`);
     lines.push('', 'QUY TẮC BẮT BUỘC:');
     if (P.text) {
-      lines.push('1. CHỈ được dùng thông tin nằm trong khối <TAI_LIEU>. Không dùng kiến thức bên ngoài, không thêm số liệu/tiêu chuẩn/công thức không có trong tài liệu, không hỏi về bài hoặc chương khác.');
+      lines.push('1. CHỈ được dùng thông tin nằm trong khối <TAI_LIEU> (và mô tả hình SGK đính kèm nếu có). Không dùng kiến thức bên ngoài, không thêm số liệu/tiêu chuẩn/công thức không có trong tài liệu, không hỏi về bài hoặc chương khác.');
     } else {
-      lines.push(`1. Không có tài liệu kèm theo: hãy ra câu hỏi đúng chuẩn chương trình phổ thông Việt Nam về chủ đề "${P.title}", tuyệt đối chính xác về kiến thức.`);
+      lines.push(`1. Không có tài liệu kèm theo: hãy ra câu hỏi đúng chuẩn chương trình phổ thông Việt Nam (bộ Kết nối tri thức với cuộc sống) về chủ đề "${P.title}", tuyệt đối chính xác về kiến thức.`);
     }
     if (lessons.length) {
       lines.push('2. Mỗi câu kiểm tra đúng một ý có trong tài liệu và PHẢI có trường "lesson" = số bài (số nguyên) chứa ý đó. Chỉ được dùng các số bài: ' + lessons.map(l => l.num).join(', ') + '.');
@@ -442,9 +486,11 @@
     lines.push(`6. "explanation": 1-2 câu nêu căn cứ trong tài liệu, bắt đầu bằng "[Nguồn: ${bookTitle || P.subject}${lessons.length ? ' - Bài <số bài>' : ''}]". Không ghi số trang.`);
     lines.push('7. Các câu không trùng ý nhau' + (existing && existing.length ? ' và không trùng các câu đã có:\n' + existing.map(q => '   - ' + q).join('\n') : '') + '.');
     lines.push('8. Viết tiếng Việt, dùng đúng thuật ngữ và kí hiệu trong tài liệu.');
+    lines.push(...imageRuleLines(imgOpt.figs, imgOpt.needImg, false, count));
     if (P.text) lines.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
-    lines.push('', 'Chỉ trả về JSON hợp lệ, không kèm giải thích hay markdown, theo mẫu:',
-      '{"questions":[{' + (lessons.length ? '"lesson":5,' : '') + `"level":"${sampleLv}","question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}`);
+    const imgEx = imgOpt.needImg > 0 ? ((imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : ',"svg":"<svg ...>...</svg>"') : '';
+    lines.push('', 'Chỉ trả về JSON hợp lệ, không kèm giải thích hay markdown, theo mẫu (chỉ gắn figureId/svg cho đúng các câu có hình):',
+      '{"questions":[{' + (lessons.length ? '"lesson":5,' : '') + `"level":"${sampleLv}"${imgEx},"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}`);
     return lines.join('\n');
   }
 
@@ -527,6 +573,8 @@
       const q = { question: r.question.trim(), options: opts, answer: a, explanation: String(r.explanation || '').trim() };
       const lv = normLevel(defaultLv || r.level || r.mucDo, defaultLv);
       if (lv) q.level = lv;
+      const img = QM.normalizeImageRef(r);
+      if (img) q.image = img;
       if (allowed) q.lesson = lesson;
       out.push(shuffleQ(q));
     });
@@ -534,7 +582,8 @@
   }
 
   /* ---- Câu đúng/sai (GDPT 2018): 1 dẫn + 4 ý a,b,c,d ---- */
-  function tfPrompt(P, quotas, count, existing, lvQuotas) {
+  function tfPrompt(P, quotas, count, existing, lvQuotas, imgOpt) {
+    imgOpt = imgOpt || {};
     const lessons = P.sc && P.sc.res ? P.sc.res.lessons : [];
     const bookTitle = P.book ? P.book.title : '';
     const singleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || '';
@@ -542,7 +591,7 @@
     const L = [];
     L.push(`Bạn là giáo viên ${P.subject} ${P.grade}, đang soạn câu hỏi trắc nghiệm ĐÚNG/SAI theo Chương trình GDPT 2018: mỗi câu gồm một "dẫn" chung (đoạn thông tin, tình huống hoặc số liệu bằng văn bản) và 4 ý a), b), c), d); mỗi ý là một nhận định mà học sinh chọn ĐÚNG hoặc SAI.`);
     L.push(`PHẠM VI KIẾN THỨC: ${P.sc && P.sc.label ? P.sc.label : P.title}${bookTitle ? ' — ' + bookTitle : ''}`, '', 'QUY TẮC BẮT BUỘC:');
-    L.push(P.text ? '1. CHỈ dùng thông tin trong khối <TAI_LIEU>. Không dùng kiến thức bên ngoài, không bịa số liệu, không hỏi về bài/chương khác.' : `1. Không có tài liệu kèm theo: ra câu hỏi đúng chuẩn chương trình phổ thông Việt Nam về chủ đề "${P.title}".`);
+    L.push(P.text ? '1. CHỈ dùng thông tin trong khối <TAI_LIEU> (và mô tả hình SGK đính kèm nếu có). Không dùng kiến thức bên ngoài, không bịa số liệu, không hỏi về bài/chương khác.' : `1. Không có tài liệu kèm theo: ra câu hỏi đúng chuẩn chương trình phổ thông Việt Nam (bộ Kết nối tri thức) về chủ đề "${P.title}".`);
     if (lessons.length) {
       L.push('2. Mỗi câu PHẢI có trường "lesson" = số bài (số nguyên) mà kiến thức thuộc về. Chỉ dùng các số bài: ' + lessons.map(l => l.num).join(', ') + '.');
       L.push('3. Số câu theo bài (tổng đúng ' + count + ' câu): ' + Object.keys(quotas).map(n => `Bài ${n}: ${quotas[n]} câu`).join('; ') + '. Nếu tài liệu một bài quá ngắn, ra ít câu hơn, KHÔNG bịa.');
@@ -551,8 +600,11 @@
     L.push('5. Mỗi ý là mệnh đề khẳng định rõ ràng, kết luận được Đúng hoặc Sai dứt khoát. Mỗi câu nên có cả ý đúng và ý sai. Dẫn phải phù hợp với cả 4 ý.');
     L.push('6. "giaiThich" của từng ý: nêu căn cứ; nếu ý sai thì nêu mệnh đề đúng sửa lại. Không ghi số trang.');
     L.push('7. Các câu không trùng ý nhau' + (existing && existing.length ? ' và không trùng:\n' + existing.map(q => '   - ' + q.slice(0, 90)).join('\n') : '') + '. Không dùng LaTeX hay markdown.');
+    L.push('8. Viết tiếng Việt chuẩn xác, đúng thuật ngữ SGK.');
+    L.push(...imageRuleLines(imgOpt.figs, imgOpt.needImg, true, count));
     if (P.text) L.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
-    L.push('', 'Chỉ trả về JSON hợp lệ:', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + `"dan":"...","y":[{"level":"${sampleLvs[0]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[1]}","noiDung":"...","dung":false,"giaiThich":"..."},{"level":"${sampleLvs[2]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[3]}","noiDung":"...","dung":false,"giaiThich":"..."}]}]}`);
+    const imgEx = imgOpt.needImg > 0 ? ((imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : ',"svg":"<svg ...>...</svg>"') : '';
+    L.push('', 'Chỉ trả về JSON hợp lệ (chỉ gắn figureId/svg cho đúng câu có hình):', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + `"dan":"..."${imgEx},"y":[{"level":"${sampleLvs[0]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[1]}","noiDung":"...","dung":false,"giaiThich":"..."},{"level":"${sampleLvs[2]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[3]}","noiDung":"...","dung":false,"giaiThich":"..."}]}]}`);
     return L.join('\n');
   }
   function normTf(r, allowed, defaultLv) {
@@ -569,10 +621,12 @@
     if (st.some(x => !x || !x.text)) return null;
     const q = { type: 'tf', question: r.dan.replace(/\*\*/g, '').trim(), statements: st, explanation: '' };
     if (defaultLv) q.level = defaultLv;
+    const img = QM.normalizeImageRef(r);
+    if (img) q.image = img;
     if (allowed) { const l = parseInt(r.lesson, 10); if (!allowed.has(l)) return null; q.lesson = l; }
     return q;
   }
-  async function genTf(P, hasLessons, allowed) {
+  async function genTf(P, hasLessons, allowed, tfImgTarget, scopeFigs, usedFigIds) {
     const singleLv = (DIFF_INFO[P.diff] && DIFF_INFO[P.diff].name) || '';
     const lvFull = !singleLv ? splitMixedLevels(P.countTf * 4) : null;
     const seen = new Set(); let got = [];
@@ -580,11 +634,16 @@
       const need = Math.min(P.countTf - got.length, 6);
       const quotas = hasLessons ? SGK.allocate(P.sc.res.lessons, need) : {};
       const lvBatch = lvFull ? allocLevelBatch(lvFull, got, need * 4, q => (q.statements || []).map(s => s.level).filter(Boolean)) : null;
-      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question), lvBatch)));
+      const haveImg = got.filter(q => q.image).length;
+      const needImg = Math.max(0, Math.min(need, (tfImgTarget || 0) - haveImg));
+      const availFigs = (scopeFigs || []).filter(f => !usedFigIds.has(f.id));
+      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: availFigs, needImg })));
       (Array.isArray(raw) ? raw : (raw.cau || raw.questions || [])).forEach(r => {
         const q = normTf(r, allowed, singleLv); if (!q) return;
         const key = q.question.toLowerCase().replace(/\W+/g, '').slice(0, 60);
-        if (seen.has(key)) return; seen.add(key); got.push(q);
+        if (seen.has(key)) return; seen.add(key);
+        if (q.image && q.image.startsWith('sgk:')) usedFigIds.add(q.image.slice(4));
+        got.push(q);
       });
     }
     return got.slice(0, P.countTf);
@@ -606,6 +665,11 @@
       const lvFullMcq = (!singleLv && P.count > 0) ? splitMixedLevels(P.count) : null;
       const allowed = hasLessons ? new Set(P.sc.res.lessons.map(l => l.num)) : null;
       const quotaFull = hasLessons ? SGK.allocate(P.sc.res.lessons, P.count) : {};
+      const imgQuota = calcImageQuota(P.count + P.countTf, P.useImg);
+      const tfImgTarget = (imgQuota > 0 && P.countTf > 0) ? (P.count > 0 ? (imgQuota >= 2 ? 1 : 0) : Math.min(P.countTf, imgQuota)) : 0;
+      const mcqImgTarget = Math.max(0, Math.min(P.count, imgQuota - tfImgTarget));
+      const scopeFigs = imgQuota > 0 ? getScopeFigures(P) : [];
+      const usedFigIds = new Set();
       const seen = new Set(); let got = [];
       for (let attempt = 0; attempt < Math.ceil(P.count / 15) + 2 && got.length < P.count; attempt++) {
         const need = Math.min(P.count - got.length, 15);   // mỗi lần gọi AI tối đa 15 câu để không bị cắt cụt
@@ -619,17 +683,29 @@
           if (!Object.keys(quotas).length || Object.values(quotas).reduce((a, b) => a + b, 0) === 0) { quotas = SGK.allocate(P.sc.res.lessons, need); }
         }
         const lvBatch = lvFullMcq ? allocLevelBatch(lvFullMcq, got, need, q => q.level ? [q.level] : []) : null;
-        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question), lvBatch)));
+        const haveImg = got.filter(q => q.image).length;
+        const needImg = Math.max(0, Math.min(need, mcqImgTarget - haveImg));
+        const availFigs = scopeFigs.filter(f => !usedFigIds.has(f.id));
+        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: availFigs, needImg })));
         const r = normalize(raw.questions || raw, allowed, seen, singleLv);
+        r.out.forEach(q => { if (q.image && q.image.startsWith('sgk:')) usedFigIds.add(q.image.slice(4)); });
         got = got.concat(r.out);
       }
       got = got.slice(0, P.count);
       let tf = [];
-      if (P.countTf > 0) { $('gen-text').textContent = 'AI đang soạn câu đúng/sai...'; tf = await genTf(P, hasLessons, allowed); }
-      if (!got.length && !tf.length) throw new Error('AI chưa tạo được câu hỏi hợp lệ trong phạm vi đã chọn. Thầy thử bổ sung thêm nội dung vào khung kiến thức rồi tạo lại.');
-      setQuiz({ title: P.title, subject: P.subject, grade: P.grade, bookTitle: P.book ? P.book.title : '', scopeLabel: P.sc ? P.sc.label : '', diff: P.diff, questions: got.concat(tf) });
+      if (P.countTf > 0) {
+        $('gen-text').textContent = 'AI đang soạn câu đúng/sai...';
+        const remForTf = Math.max(tfImgTarget, imgQuota - got.filter(q => q.image).length);
+        tf = await genTf(P, hasLessons, allowed, Math.min(P.countTf, remForTf), scopeFigs, usedFigIds);
+      }
+      const allQs = got.concat(tf);
+      if (!allQs.length) throw new Error('AI chưa tạo được câu hỏi hợp lệ trong phạm vi đã chọn. Thầy thử bổ sung thêm nội dung vào khung kiến thức rồi tạo lại.');
+      // Giữ tối đa 3 câu có hình mỗi đề đúng quy định 1-3 câu có hình ảnh
+      let imgKept = 0;
+      allQs.forEach(q => { if (q.image) { if (!P.useImg || imgKept >= 3) delete q.image; else imgKept++; } });
+      setQuiz({ title: P.title, subject: P.subject, grade: P.grade, bookTitle: P.book ? P.book.title : '', scopeLabel: P.sc ? P.sc.label : '', diff: P.diff, questions: allQs });
       QM.sound.cheer();
-      let msg = `Đã tạo ${got.length} câu nhiều lựa chọn` + (tf.length ? ` và ${tf.length} câu đúng/sai` : '') + (hasLessons ? ' đúng phạm vi: ' + P.sc.label : '') + '.';
+      let msg = `Đã tạo ${got.length} câu nhiều lựa chọn` + (tf.length ? ` và ${tf.length} câu đúng/sai` : '') + (imgKept ? ` (có ${imgKept} câu sử dụng hình ảnh)` : '') + (hasLessons ? ' đúng phạm vi: ' + P.sc.label : '') + '.';
       const short = got.length < P.count || tf.length < P.countTf;
       if (short) msg += ' (Nội dung chỉ đủ cho số câu như trên - hãy bổ sung nội dung hoặc giảm số câu.)';
       QM.toast(msg, short ? 'info' : 'success');
@@ -653,37 +729,72 @@
   $('btn-sample').onclick = loadSample;
 
   /* ======================= DANH SÁCH CÂU HỎI ======================= */
-  let editIdx = -1;
+  let editIdx = -1, editImg = '';
   const isTf = q => q && q.type === 'tf';
-  function setQuiz(q) { S.quiz = { ...q, createdAt: Date.now() }; editIdx = -1; renderQuestions(); }
+  function setQuiz(q) { S.quiz = { ...q, createdAt: Date.now() }; editIdx = -1; editImg = ''; renderQuestions(); }
   const LV_BADGE = {
     'Nhận biết': 'bg-emerald-950 text-emerald-300 border-emerald-800',
     'Thông hiểu': 'bg-indigo-950/40 text-indigo-200 border-indigo-700/40',
     'Vận dụng': 'bg-rose-950 text-rose-300 border-rose-800'
   };
   const lvChip = lv => lv ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded border ${LV_BADGE[lv] || 'bg-slate-800 text-slate-300 border-slate-700'}">${esc(lv)}</span>` : '';
+  function imgEditorHtml() {
+    const figs = window.SGKFigures ? SGKFigures.all() : [];
+    const curSgkId = (editImg && editImg.startsWith('sgk:')) ? editImg.slice(4) : '';
+    const groups = [
+      ['cn10', 'Công nghệ 10 - Thiết kế và Công nghệ (KNTT)'],
+      ['cn11', 'Công nghệ 11 - Công nghệ Cơ khí (KNTT)'],
+      ['cn12', 'Công nghệ 12 - Công nghệ Điện - Điện tử (KNTT)']
+    ];
+    const opts = '<option value="">-- Chọn hình từ kho SGK Kết nối tri thức --</option>' + groups.map(([bid, glbl]) => {
+      const list = figs.filter(f => f.bookId === bid);
+      return list.length ? `<optgroup label="${esc(glbl)}">${list.map(f => `<option value="${esc(f.id)}" ${curSgkId === f.id ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    return `<div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="lbl !mb-0">🖼️ Hình ảnh dữ kiện (SGK Kết nối tri thức / ảnh tải lên)</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" class="btn btn-g !py-1 !px-2.5 !text-xs" data-act="pick-img">📷 Tải ảnh SGK</button>
+          <input type="file" id="eq-img-file" accept="image/*,.svg" class="hidden">
+          <button type="button" id="eq-img-clr" class="btn btn-r !py-1 !px-2.5 !text-xs ${editImg ? '' : 'hidden'}" data-act="clr-img">🗑 Xóa hình</button>
+        </div>
+      </div>
+      <select id="eq-fig" class="inp !text-xs">${opts}</select>
+      <p class="text-[11px] text-slate-400">Mẹo: Thầy có thể cắt ảnh trực tiếp từ file PDF sách giáo khoa (<kbd class="px-1 rounded bg-slate-800">Win+Shift+S</kbd>) rồi nhấn <kbd class="px-1 rounded bg-slate-800">Ctrl+V</kbd> ngay tại đây.</p>
+      <div id="eq-img-preview">${editImg ? QM.questionImageHtml(editImg, { maxH: 'max-h-48' }) : '<div class="text-xs text-slate-500 italic">Chưa gắn hình cho câu hỏi này.</div>'}</div>
+    </div>`;
+  }
+  function refreshEditImgPreview() {
+    const pv = $('eq-img-preview'), clr = $('eq-img-clr'), sel = $('eq-fig');
+    if (pv) pv.innerHTML = editImg ? QM.questionImageHtml(editImg, { maxH: 'max-h-48' }) : '<div class="text-xs text-slate-500 italic">Chưa gắn hình cho câu hỏi này.</div>';
+    if (clr) clr.classList.toggle('hidden', !editImg);
+    if (sel) sel.value = (editImg && editImg.startsWith('sgk:')) ? editImg.slice(4) : '';
+  }
   function renderQuestions() {
     const qs = S.quiz.questions || [];
-    const nT = qs.filter(isTf).length;
+    const nT = qs.filter(isTf).length, nImg = qs.filter(q => q.image).length;
     $('q-count').textContent = qs.length;
     const lvCounts = { 'Nhận biết': 0, 'Thông hiểu': 0, 'Vận dụng': 0 };
     qs.forEach(q => { if (!isTf(q) && q.level && lvCounts[q.level] !== undefined) lvCounts[q.level]++; });
     const lvSum = LEVEL_NAMES.filter(k => lvCounts[k] > 0).map(k => `${lvCounts[k]} ${k}`).join(', ');
-    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${qs.length - nT} nhiều lựa chọn, ${nT} đúng/sai` + (lvSum ? ` • (${lvSum})` : '') : 'Chưa có câu hỏi.';
+    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${qs.length - nT} nhiều lựa chọn, ${nT} đúng/sai` + (nImg ? ` • 🖼️ ${nImg} câu có hình` : '') + (lvSum ? ` • (${lvSum})` : '') : 'Chưa có câu hỏi.';
     if (!qs.length) { $('q-list').innerHTML = '<div class="p-8 text-center text-slate-500 italic text-sm">Chưa có câu hỏi. Chọn phạm vi ở bên trái rồi bấm tạo đề.</div>'; return; }
-    const btns = i => `<button class="text-slate-400 hover:text-white text-xs p-1" data-act="edit" data-i="${i}" title="Sửa">✏️</button><button class="text-slate-500 hover:text-rose-400 text-xs p-1" data-act="del" data-i="${i}" title="Xóa">✕</button>`;
-    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${!isTf(q) ? lvChip(q.level) : ''}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : ''}`;
+    const btns = i => `<button class="text-slate-400 hover:text-white text-xs p-1" data-act="edit" data-i="${i}" title="Sửa nội dung &amp; hình ảnh">✏️</button><button class="text-slate-500 hover:text-rose-400 text-xs p-1" data-act="del" data-i="${i}" title="Xóa">✕</button>`;
+    const imgBadge = q => q.image ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">🖼️ ${String(q.image).startsWith('sgk:') ? 'Hình SGK' : 'Có hình'}</span>` : '';
+    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${!isTf(q) ? lvChip(q.level) : ''}${imgBadge(q)}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : ''}`;
     const lvSel = (id, val, cls) => `<select id="${id}" class="inp ${cls || ''}"><option value="">(Mức độ)</option>${LEVEL_NAMES.map(k => `<option value="${k}" ${val === k ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
     $('q-list').innerHTML = qs.map((q, i) => {
       if (i === editIdx && isTf(q)) return `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <label class="lbl">Dẫn (đoạn thông tin / tình huống)</label><textarea id="eq-q" rows="3" class="inp">${esc(q.question)}</textarea>
+          ${imgEditorHtml()}
           ${q.statements.map((s, j) => `<div class="grid grid-cols-12 gap-2 items-center"><span class="col-span-1 text-xs font-bold">${'abcd'[j]})</span><input id="eq-s${j}" class="inp col-span-6" value="${esc(s.text)}">${lvSel('eq-l' + j, s.level || '', 'col-span-3 !px-2')}<select id="eq-a${j}" class="inp col-span-2"><option value="1" ${s.answer ? 'selected' : ''}>Đúng</option><option value="0" ${s.answer ? '' : 'selected'}>Sai</option></select><input id="eq-x${j}" class="inp col-span-12" placeholder="Giải thích ý ${'abcd'[j]}" value="${esc(s.explanation || '')}"></div>`).join('')}
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
         </div>`;
       if (i === editIdx) return `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <textarea id="eq-q" rows="2" class="inp">${esc(q.question)}</textarea>
+          ${imgEditorHtml()}
           ${q.options.map((o, j) => `<div class="flex items-center gap-2"><span class="text-xs font-bold w-5">${LETTERS[j]}</span><input id="eq-o${j}" class="inp" value="${esc(o)}"></div>`).join('')}
           <div class="grid sm:grid-cols-3 gap-2"><div class="sm:col-span-1">${lvSel('eq-lv', q.level || '')}</div><textarea id="eq-e" rows="2" class="inp sm:col-span-2" placeholder="Giải thích">${esc(q.explanation || '')}</textarea></div>
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
@@ -694,6 +805,7 @@
             <span class="w-6 h-6 rounded-md bg-amber-900/60 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
             <div class="flex-1"><p class="text-sm font-bold text-white leading-snug">${esc(q.question)}</p>${chip(q)}</div>${btns(i)}
           </div>
+          ${q.image ? QM.questionImageHtml(q.image) : ''}
           <div class="space-y-1.5 text-xs">${q.statements.map((s, j) => `<div data-act="tf" data-i="${i}" data-j="${j}" class="cursor-pointer p-2 rounded-lg border flex items-start justify-between gap-2 ${s.answer ? 'bg-emerald-600/20 border-emerald-600 text-emerald-100' : 'bg-rose-600/15 border-rose-700 text-rose-100'}"><span><b>${'abcd'[j]})</b> ${s.level ? `<span class="text-[10px] px-1 py-0.5 mr-1 rounded border ${LV_BADGE[s.level] || ''}">${esc(s.level)}</span>` : ''}${esc(s.text)}</span><b class="shrink-0">${s.answer ? 'ĐÚNG' : 'SAI'}</b></div>`).join('')}</div>
           <p class="text-[10px] text-slate-500">Bấm vào từng ý để đổi Đúng/Sai.</p>
           ${q.statements.some(s => s.explanation) ? `<div class="text-[11px] text-slate-400 italic bg-slate-950 p-2 rounded border border-slate-800 space-y-0.5">${q.statements.map((s, j) => s.explanation ? `<div>💡 ${'abcd'[j]}) ${esc(s.explanation)}</div>` : '').join('')}</div>` : ''}
@@ -704,6 +816,7 @@
             <span class="w-6 h-6 rounded-md bg-purple-900/60 text-purple-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
             <div class="flex-1"><p class="text-sm font-bold text-white leading-snug">${esc(q.question)}</p>${chip(q)}</div>${btns(i)}
           </div>
+          ${q.image ? QM.questionImageHtml(q.image) : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             ${q.options.map((o, j) => `<div data-act="ans" data-i="${i}" data-j="${j}" class="cursor-pointer p-2 rounded-lg border flex items-center justify-between gap-2 ${j === q.answer ? 'bg-emerald-600/30 border-emerald-500 text-emerald-200 font-bold' : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'}"><span><b class="opacity-70">${LETTERS[j]}.</b> ${esc(o)}</span>${j === q.answer ? '<span>✓</span>' : ''}</div>`).join('')}
           </div>
@@ -711,15 +824,37 @@
         </div>`;
     }).join('');
   }
+  $('q-list').addEventListener('change', async e => {
+    if (e.target && e.target.id === 'eq-fig') {
+      editImg = e.target.value ? ('sgk:' + e.target.value) : '';
+      refreshEditImgPreview();
+    } else if (e.target && e.target.id === 'eq-img-file') {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      try { editImg = await QM.compressImageFile(f); refreshEditImgPreview(); QM.toast('Đã chèn hình ảnh vào câu hỏi.', 'success'); }
+      catch (err) { QM.toast(err.message || 'Không nạp được ảnh.', 'error'); }
+      e.target.value = '';
+    }
+  });
+  if (document.addEventListener) document.addEventListener('paste', async e => {
+    if (editIdx < 0 || S.view !== 'create' || !e.clipboardData) return;
+    const item = [...(e.clipboardData.items || [])].find(it => it.type && it.type.startsWith('image/'));
+    if (!item) return;
+    e.preventDefault();
+    try { editImg = await QM.compressImageFile(item.getAsFile()); refreshEditImgPreview(); QM.toast('Đã dán hình chụp vào câu hỏi!', 'success'); }
+    catch (err) { QM.toast('Không dán được ảnh: ' + (err.message || err), 'error'); }
+  });
   $('q-list').addEventListener('click', e => {
     const t = e.target.closest('[data-act]'); if (!t) return;
+    const act = t.dataset.act;
+    if (act === 'pick-img') { if ($('eq-img-file')) $('eq-img-file').click(); return; }
+    if (act === 'clr-img') { editImg = ''; refreshEditImgPreview(); return; }
     const i = parseInt(t.dataset.i, 10), qs = S.quiz.questions;
-    switch (t.dataset.act) {
-      case 'del': qs.splice(i, 1); editIdx = -1; break;
+    switch (act) {
+      case 'del': qs.splice(i, 1); editIdx = -1; editImg = ''; break;
       case 'ans': qs[i].answer = parseInt(t.dataset.j, 10); break;
       case 'tf': { const s = qs[i].statements[parseInt(t.dataset.j, 10)]; s.answer = !s.answer; break; }
-      case 'edit': editIdx = i; break;
-      case 'cancel': editIdx = -1; break;
+      case 'edit': editIdx = i; editImg = (qs[i] && qs[i].image) || ''; break;
+      case 'cancel': editIdx = -1; editImg = ''; break;
       case 'save': {
         const q = qs[i];
         if (isTf(q)) {
@@ -737,7 +872,8 @@
           q.question = $('eq-q').value.trim(); q.options = opts; q.explanation = $('eq-e').value.trim();
           if ($('eq-lv')) { const lv = $('eq-lv').value; if (lv) q.level = lv; else delete q.level; }
         }
-        editIdx = -1; break;
+        if (editImg) q.image = editImg; else delete q.image;
+        editIdx = -1; editImg = ''; break;
       }
     }
     renderQuestions();
@@ -745,12 +881,12 @@
   $('btn-add-q').onclick = () => {
     S.quiz.questions.push({ question: 'Nội dung câu hỏi mới...', options: ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'], answer: 0, explanation: '' });
     if (!S.quiz.title) S.quiz.title = $('ai-topic').value.trim() || 'Bộ đề thủ công';
-    editIdx = S.quiz.questions.length - 1; renderQuestions();
+    editIdx = S.quiz.questions.length - 1; editImg = ''; renderQuestions();
   };
   $('btn-add-tf').onclick = () => {
     S.quiz.questions.push({ type: 'tf', question: 'Dẫn / tình huống của câu đúng sai...', statements: [0, 1, 2, 3].map(j => ({ text: 'Nhận định ' + 'abcd'[j], answer: j % 2 === 0, explanation: '' })), explanation: '' });
     if (!S.quiz.title) S.quiz.title = $('ai-topic').value.trim() || 'Bộ đề thủ công';
-    editIdx = S.quiz.questions.length - 1; renderQuestions();
+    editIdx = S.quiz.questions.length - 1; editImg = ''; renderQuestions();
   };
   $('btn-export').onclick = () => {
     const blob = new Blob([JSON.stringify(S.quiz, null, 2)], { type: 'application/json' });
@@ -1058,7 +1194,9 @@
   async function startQuestion(i) {
     const R = S.room, q = R.quiz.questions[i]; if (!q) return;
     try {
-      await roomRef().child('state').set({ status: 'question', qIndex: i, qKey: 'q' + i, totalQ: R.quiz.questions.length, timeLimit: R.timeLimit, startedAt: QM.TS(), question: { text: q.question, options: q.options } });
+      const qData = { text: q.question, options: q.options };
+      if (q.image) qData.image = q.image;
+      await roomRef().child('state').set({ status: 'question', qIndex: i, qKey: 'q' + i, totalQ: R.quiz.questions.length, timeLimit: R.timeLimit, startedAt: QM.TS(), question: qData });
     } catch (e) { QM.toast(QM.fbError(e), 'error'); }
   }
 
@@ -1067,6 +1205,8 @@
     R.qKey = st.qKey; R.ending = false; R.answers = {}; R.votes = null;
     $('hq-index').textContent = `Câu ${st.qIndex + 1} / ${st.totalQ}`;
     $('hq-text').textContent = q.question;
+    const hqImg = $('hq-img'), imgHtml = QM.questionImageHtml(q.image || (st.question && st.question.image), { maxH: 'max-h-60 sm:max-h-72' });
+    if (hqImg) { hqImg.innerHTML = imgHtml; hqImg.classList.toggle('hidden', !imgHtml); }
     $('hq-options').innerHTML = q.options.map((o, i) => `<div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r ${COLORS[i].cls} font-bold flex items-center justify-between shadow-lg"><div class="flex items-center gap-3"><span class="w-8 h-8 rounded-lg bg-black/20 flex items-center justify-center font-black text-sm">${COLORS[i].sym} ${LETTERS[i]}</span><span class="text-base sm:text-lg">${esc(o)}</span></div></div>`).join('');
     showRoomScreen('question'); QM.sound.tone(500, 'sine', .2);
     detachAnswers();

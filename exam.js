@@ -210,42 +210,146 @@ ${ctx.note ? '- Yêu cầu bổ sung của giáo viên: ' + ctx.note : ''}`;
   }
 
   function p1Prompt(bp, slots, ctx) {
+    const imgMap = (ctx.imgPlan && ctx.imgPlan.p1) || {};
+    const imgRules = examImageRuleText(slots, imgMap, 'câu');
     return `Bạn là giáo viên ${ctx.meta.mon || ''} lớp ${ctx.meta.lop || ''} đang soạn đề kiểm tra.
 NHIỆM VỤ: soạn PHẦN I - câu trắc nghiệm nhiều phương án lựa chọn (4 phương án A, B, C, D; chỉ 1 đáp án đúng) cho các vị trí sau:
 
-${slots.map(s => `Câu ${s.n}: [Mức ${LV[s.lv]}] Nội dung: ${rowLabel(bp.rows, s.row)}`).join('\n')}
+${slots.map(s => {
+      const im = imgMap[s.n];
+      const tag = im ? (im.mode === 'sgk' ? ` [BẮT BUỘC DÙNG HÌNH SGK figureId="${im.fig.id}" LÀM DỮ KIỆN]` : ' [BẮT BUỘC VẼ HÌNH "svg" KIỂU SGK LÀM DỮ KIỆN]') : '';
+      return `Câu ${s.n}: [Mức ${LV[s.lv]}]${tag} Nội dung: ${rowLabel(bp.rows, s.row)}`;
+    }).join('\n')}
 
-${commonRules(ctx)}
+${commonRules(ctx)}${imgRules}
 - Phương án nhiễu hợp lí, độ dài các phương án tương đương; KHÔNG dùng "cả A và B đúng", "tất cả đều đúng/sai".
 - "giaiThich": hướng dẫn chấm chi tiết 2-4 câu: vì sao đáp án đúng, các phương án còn lại sai ở đâu.
 
-CHỈ trả về JSON hợp lệ (phuongAn không có chữ A., B. ở đầu; "so" là số câu như trên):
-{"cau":[{"so":1,"cauHoi":"...","phuongAn":["...","...","...","..."],"dapAn":"A","giaiThich":"..."}]}`;
+CHỈ trả về JSON hợp lệ (phuongAn không có chữ A., B. ở đầu; "so" là số câu như trên; câu có hình thêm "figureId" hoặc "svg" theo đúng chỉ định):
+{"cau":[{"so":1,"cauHoi":"...","phuongAn":["...","...","...","..."],"dapAn":"A","giaiThich":"...","figureId":"..."}]}`;
   }
   function p2Prompt(bp, slots, ctx) {
+    const imgMap = (ctx.imgPlan && ctx.imgPlan.p2) || {};
+    const imgRules = examImageRuleText(slots, imgMap, 'câu dẫn');
     return `Bạn là giáo viên ${ctx.meta.mon || ''} lớp ${ctx.meta.lop || ''} đang soạn đề kiểm tra.
-NHIỆM VỤ: soạn PHẦN II - câu trắc nghiệm đúng/sai theo GDPT 2018. Mỗi câu gồm một "dẫn" chung (đoạn thông tin, tình huống, số liệu, mô tả sơ đồ/bảng bằng văn bản) và 4 ý a), b), c), d); mỗi ý là một nhận định mà thí sinh phải chọn ĐÚNG hoặc SAI. Các vị trí cần soạn:
+NHIỆM VỤ: soạn PHẦN II - câu trắc nghiệm đúng/sai theo GDPT 2018. Mỗi câu gồm một "dẫn" chung (đoạn thông tin, tình huống, số liệu, hoặc hình vẽ/sơ đồ SGK đi kèm) và 4 ý a), b), c), d); mỗi ý là một nhận định mà thí sinh phải chọn ĐÚNG hoặc SAI. Các vị trí cần soạn:
 
-${slots.map(s => `Câu ${s.n}: ` + s.ys.map((y, j) => `ý ${YL[j]}) [Mức ${LV[y.lv]}] Nội dung: ${rowLabel(bp.rows, y.row)}`).join('\n   ')).join('\n')}
+${slots.map(s => {
+      const im = imgMap[s.n];
+      const tag = im ? (im.mode === 'sgk' ? ` [BẮT BUỘC DÙNG HÌNH SGK figureId="${im.fig.id}" LÀM DỮ KIỆN CHO DẪN & 4 Ý]` : ' [BẮT BUỘC VẼ HÌNH "svg" KIỂU SGK LÀM DỮ KIỆN]') : '';
+      return `Câu ${s.n}:${tag} ` + s.ys.map((y, j) => `ý ${YL[j]}) [Mức ${LV[y.lv]}] Nội dung: ${rowLabel(bp.rows, y.row)}`).join('\n   ');
+    }).join('\n')}
 
-${commonRules(ctx)}
+${commonRules(ctx)}${imgRules}
 - Dẫn phải phù hợp với cả 4 ý của câu. Ý a→d xếp theo đúng thứ tự và mức độ như trên.
 - Mỗi ý là mệnh đề khẳng định rõ ràng, kết luận được Đúng hoặc Sai dứt khoát (không mơ hồ). Mỗi câu nên có cả ý đúng và ý sai.
 - "giaiThich" của từng ý: nêu căn cứ; nếu ý sai thì nêu mệnh đề đúng sửa lại.
 
-CHỈ trả về JSON hợp lệ:
-{"cau":[{"so":1,"dan":"...","y":[{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."},{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."}]}]}`;
+CHỈ trả về JSON hợp lệ (câu có hình thêm "figureId" hoặc "svg" theo đúng chỉ định):
+{"cau":[{"so":1,"dan":"...","figureId":"...","y":[{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."},{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."}]}]}`;
   }
 
-  function normP1(r) {
+  // Lập kế hoạch 1–3 vị trí câu hỏi có hình ảnh làm dữ kiện cho mỗi mã đề (ưu tiên hình SGK Kết nối tri thức)
+  function planExamImages(bp, slots, opt, examIdx) {
+    const plan = { p1: {}, p2: {} };
+    if (opt && opt.useImages === false) return plan;
+    const totalQ = slots.p1.length + slots.p2.length;
+    if (!totalQ) return plan;
+    const quota = totalQ <= 3 ? 1 : (totalQ <= 10 ? 2 : 3);
+    const FG = window.SGKFigures;
+    let bookId = String((opt && opt.bookId) || '').replace(/^db_/, '');
+    if (FG && !['cn10', 'cn11', 'cn12'].includes(bookId)) {
+      bookId = FG.inferBookId(opt && opt.meta && opt.meta.mon, opt && opt.meta && opt.meta.lop, bp.rows.map(r => (r.noiDung || '') + ' ' + (r.yeuCau || '')).join(' '));
+    }
+    const rowFigs = bp.rows.map(r => (FG && bookId) ? FG.matchForMatrixRow(bookId, r) : []);
+    const allSlots = [
+      ...slots.p1.map(s => ({ part: 'p1', n: s.n, rows: [s.row], lv: s.lv })),
+      ...slots.p2.map(s => ({ part: 'p2', n: s.n, rows: [...new Set(s.ys.map(y => y.row))], lv: Math.max(...s.ys.map(y => y.lv)) }))
+    ];
+    // Ưu tiên câu có hình SGK khớp trực tiếp dòng ma trận; xoay vòng theo mã đề để các đề khác nhau đa dạng hình
+    const sgkCands = allSlots.map((c, idx) => {
+      const figs = [];
+      c.rows.forEach(ri => (rowFigs[ri] || []).forEach(f => { if (!figs.some(x => x.id === f.id)) figs.push(f); }));
+      return { ...c, figs, idx };
+    }).filter(c => c.figs.length > 0);
+
+    const usedFigs = new Set();
+    const usedSlotKey = new Set();
+    let count = 0;
+
+    if (sgkCands.length) {
+      // Sắp xếp ưu tiên mức Hiểu/Vận dụng trước nhưng vẫn giữ xoay vòng theo examIdx
+      const shift = (examIdx || 0) % sgkCands.length;
+      const rotated = sgkCands.slice(shift).concat(sgkCands.slice(0, shift));
+      rotated.sort((a, b) => (b.lv >= 1 ? 1 : 0) - (a.lv >= 1 ? 1 : 0));
+      // Phân bổ đều giữa các dòng ma trận trước khi lấy hình thứ 2 cùng dòng
+      const usedRows = new Set();
+      for (let pass = 0; pass < 2 && count < quota; pass++) {
+        for (const c of rotated) {
+          if (count >= quota) break;
+          const key = c.part + ':' + c.n;
+          if (usedSlotKey.has(key)) continue;
+          if (pass === 0 && c.rows.every(r => usedRows.has(r))) continue;
+          const figPool = (examIdx ? c.figs.slice(examIdx % c.figs.length).concat(c.figs.slice(0, examIdx % c.figs.length)) : c.figs);
+          const fig = figPool.find(f => !usedFigs.has(f.id));
+          if (!fig) continue;
+          plan[c.part][c.n] = { mode: 'sgk', fig };
+          usedFigs.add(fig.id);
+          usedSlotKey.add(key);
+          c.rows.forEach(r => usedRows.add(r));
+          count++;
+        }
+      }
+    }
+
+    // Nếu chưa khớp được hình SGK có sẵn nào (vd môn khác hoặc bài chưa có trong danh mục), chỉ định 1-2 câu tự vẽ SVG kiểu SGK
+    const svgTarget = count === 0 ? Math.min(quota, 2) : (count < 2 && totalQ >= 8 ? 2 : count);
+    if (count < svgTarget) {
+      const rest = allSlots.filter(c => !usedSlotKey.has(c.part + ':' + c.n));
+      rest.sort((a, b) => b.lv - a.lv);
+      const stepIdx = Math.max(1, Math.floor(rest.length / Math.max(1, svgTarget - count)));
+      for (let i = 0; i < rest.length && count < svgTarget; i += stepIdx) {
+        const c = rest[(i + (examIdx || 0)) % rest.length];
+        const key = c.part + ':' + c.n;
+        if (usedSlotKey.has(key)) continue;
+        plan[c.part][c.n] = { mode: 'svg' };
+        usedSlotKey.add(key);
+        count++;
+      }
+    }
+    return plan;
+  }
+
+  function examImageRuleText(slots, imgMap, noun) {
+    const targets = slots.filter(s => imgMap && imgMap[s.n]);
+    if (!targets.length) {
+      return `\n- Ở nhóm câu này KHÔNG gắn hình ảnh: KHÔNG thêm trường "figureId"/"svg" và KHÔNG viết "quan sát hình bên/hình dưới".`;
+    }
+    const lines = targets.map(s => {
+      const im = imgMap[s.n];
+      if (im.mode === 'sgk') {
+        return `   • Câu ${s.n}: BẮT BUỘC trả kèm "figureId": "${im.fig.id}" (Hình SGK Kết nối tri thức: ${im.fig.label}). Nội dung ${noun} PHẢI yêu cầu thí sinh quan sát hình làm dữ kiện cần thiết để trả lời, khớp chính xác 100% các kí hiệu trên hình và KHÔNG chép sẵn đáp án vào đề. Mô tả chi tiết hình "${im.fig.id}": ${im.fig.aiDesc}`;
+      }
+      return `   • Câu ${s.n}: BẮT BUỘC trả kèm "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 460 210'>...</svg>" vẽ sơ đồ/hình kỹ thuật chuẩn phong cách SGK Kết nối tri thức (nền trắng, nét rõ, chỉ ghi kí hiệu dữ kiện trung tính như (1), (2), R1, U..., tuyệt đối KHÔNG viết lộ đáp án vào hình, không dùng <script>/ảnh ngoài, mọi ký tự & viết &amp;); ${noun} phải dùng hình này làm dữ kiện bắt buộc.`;
+    });
+    return `\n- YÊU CẦU CÂU HỎI CÓ HÌNH ẢNH DỮ KIỆN (SGK KẾT NỐI TRI THỨC):\n${lines.join('\n')}\n   • Các câu còn lại KHÔNG được chỉ định ở trên: KHÔNG gắn "figureId"/"svg" và TUYỆT ĐỐI KHÔNG viết "như hình bên/quan sát hình".`;
+  }
+
+  function normP1(r, planSlot) {
     if (!r || typeof r.cauHoi !== 'string' || !Array.isArray(r.phuongAn) || r.phuongAn.length < 4) return null;
     const o = r.phuongAn.slice(0, 4).map(x => clean(x).replace(/^\s*[A-Da-d][.):]\s+/, ''));
     if (o.some(x => !x) || new Set(o.map(x => x.toLowerCase())).size < 4) return null;
     let a = r.dapAn; if (typeof a === 'string') { const L = a.trim().toUpperCase().charAt(0); a = LETTERS.includes(L) ? LETTERS.indexOf(L) : parseInt(a, 10); }
     if (!Number.isInteger(a) || a < 0 || a > 3) return null;
-    return { cauHoi: clean(r.cauHoi), phuongAn: o, dapAn: a, giaiThich: clean(r.giaiThich) };
+    const cauHoi = clean(r.cauHoi);
+    let image = QM.normalizeImageRef ? QM.normalizeImageRef(r) : '';
+    if (!image && planSlot && planSlot.mode === 'sgk' && /\b(hình|sơ đồ|bản vẽ|biểu đồ|đồ thị|\(1\)|\(2\))\b/i.test(cauHoi)) {
+      image = 'sgk:' + planSlot.fig.id;
+    }
+    if (!planSlot && image) image = '';
+    return { cauHoi, phuongAn: o, dapAn: a, giaiThich: clean(r.giaiThich), ...(image ? { image } : {}) };
   }
-  function normP2(r) {
+  function normP2(r, planSlot) {
     if (!r || typeof r.dan !== 'string' || !Array.isArray(r.y) || r.y.length < 4) return null;
     const ys = r.y.slice(0, 4).map(y => {
       if (!y || typeof y.noiDung !== 'string') return null;
@@ -254,12 +358,19 @@ CHỈ trả về JSON hợp lệ:
       return { noiDung: clean(y.noiDung).replace(/^\s*[a-dA-D][.)]\s+/, ''), dung: d, giaiThich: clean(y.giaiThich) };
     });
     if (ys.some(y => !y)) return null;
-    return { dan: clean(r.dan), y: ys };
+    const dan = clean(r.dan);
+    let image = QM.normalizeImageRef ? QM.normalizeImageRef(r) : '';
+    if (!image && planSlot && planSlot.mode === 'sgk' && /\b(hình|sơ đồ|bản vẽ|biểu đồ|đồ thị|\(1\)|\(2\))\b/i.test(dan)) {
+      image = 'sgk:' + planSlot.fig.id;
+    }
+    if (!planSlot && image) image = '';
+    return { dan, y: ys, ...(image ? { image } : {}) };
   }
 
   // Gọi AI cho một nhóm vị trí; tự thử lại phần còn thiếu
   async function genChunk(kind, bp, slots, ctx) {
     const a = app(), got = {}, norm = kind === 1 ? normP1 : normP2;
+    const imgMap = (ctx.imgPlan && (kind === 1 ? ctx.imgPlan.p1 : ctx.imgPlan.p2)) || {};
     let todo = slots.slice();
     for (let attempt = 0; attempt < 3 && todo.length && !E.cancel; attempt++) {
       const prompt = (kind === 1 ? p1Prompt : p2Prompt)(bp, todo, ctx);
@@ -268,7 +379,7 @@ CHỈ trả về JSON hợp lệ:
       list.forEach((r, idx) => {
         let s = todo.find(x => x.n === parseInt(r && r.so, 10)) || todo[idx];
         if (!s || got[s.n]) return;
-        const v = norm(r); if (v) got[s.n] = { slot: s, ...v };
+        const v = norm(r, imgMap[s.n]); if (v) got[s.n] = { slot: s, ...v };
       });
       todo = todo.filter(s => !got[s.n]);
     }
@@ -286,12 +397,19 @@ CHỈ trả về JSON hợp lệ:
     const prev = [];
     prevExams.forEach(ex => { ex.p1.forEach(q => prev.push(q.cauHoi.slice(0, 80))); ex.p2.forEach(c => prev.push(c.dan.slice(0, 80))); });
     const exam = { code, p1: [], p2: [], warnings: [] };
-    const base = { k, total, code, meta: opt.meta, ref: opt.ref, note: opt.note };
+    const imgPlan = planExamImages(bp, slots, opt, k);
+    const base = { k, total, code, meta: opt.meta, ref: opt.ref, note: opt.note, imgPlan };
+    let imgCount = 0;
     for (const g of chunk(slots.p1, 12)) {
       if (E.cancel) break;
       setProg(null, `Mã đề ${code}: đang soạn Phần I (câu ${g[0].n}–${g[g.length - 1].n})...`);
       const { got, missing } = await genChunk(1, bp, g, { ...base, prev: prev.concat(exam.p1.map(q => q.cauHoi.slice(0, 80))) });
-      g.forEach(s => { const q = got[s.n]; if (q) exam.p1.push({ cauHoi: q.cauHoi, phuongAn: q.phuongAn, dapAn: q.dapAn, giaiThich: q.giaiThich, row: s.row, lv: s.lv }); });
+      g.forEach(s => {
+        const q = got[s.n];
+        if (!q) return;
+        const im = (q.image && imgCount < 3) ? (imgCount++, q.image) : '';
+        exam.p1.push({ cauHoi: q.cauHoi, phuongAn: q.phuongAn, dapAn: q.dapAn, giaiThich: q.giaiThich, row: s.row, lv: s.lv, ...(im ? { image: im } : {}) });
+      });
       if (missing.length) exam.warnings.push(`Phần I: thiếu ${missing.length} câu (câu ${missing.map(m => m.n).join(', ')}) do AI chưa soạn được.`);
       step();
     }
@@ -299,7 +417,12 @@ CHỈ trả về JSON hợp lệ:
       if (E.cancel) break;
       setProg(null, `Mã đề ${code}: đang soạn Phần II (câu ${g[0].n}–${g[g.length - 1].n})...`);
       const { got, missing } = await genChunk(2, bp, g, { ...base, prev: prev.concat(exam.p2.map(c => c.dan.slice(0, 80))) });
-      g.forEach(s => { const c = got[s.n]; if (c) exam.p2.push({ dan: c.dan, y: c.y.map((y, j) => ({ ...y, row: s.ys[j].row, lv: s.ys[j].lv })) }); });
+      g.forEach(s => {
+        const c = got[s.n];
+        if (!c) return;
+        const im = (c.image && imgCount < 3) ? (imgCount++, c.image) : '';
+        exam.p2.push({ dan: c.dan, y: c.y.map((y, j) => ({ ...y, row: s.ys[j].row, lv: s.ys[j].lv })), ...(im ? { image: im } : {}) });
+      });
       if (missing.length) exam.warnings.push(`Phần II: thiếu ${missing.length} câu do AI chưa soạn được.`);
       step();
     }
@@ -334,17 +457,23 @@ CHỈ trả về JSON hợp lệ:
     if (!(d1 >= 0) || !(d2 >= 0)) return QM.toast('Điểm Phần I / Phần II không hợp lệ.', 'error');
     const mode = document.querySelector('input[name="ex-mode"]:checked').value;
     const meta = metaGet(); metaSave();
-    let ref = '';
+    let ref = '', bookId = '';
     const refId = $('ex-ref').value;
     if (refId) {
-      try { const b = a.allBooks().find(x => x.id === refId), p = await a.getParsed(b); ref = SGK.buildScope(p.parsed, p.parsed.lessons.map(l => l.id), p.supplement).text.slice(0, 60000); } catch (e) { }
+      try {
+        const b = a.allBooks().find(x => x.id === refId);
+        if (b) bookId = String(b.replaces || b.id || '').replace(/^db_/, '');
+        const p = await a.getParsed(b);
+        ref = SGK.buildScope(p.parsed, p.parsed.lessons.map(l => l.id), p.supplement).text.slice(0, 60000);
+      } catch (e) { }
     }
+    const useImages = !$('ex-use-img') || $('ex-use-img').checked;
     const slots = buildSlots(bp.rows);
     const perExam = chunk(slots.p1, 12).length + chunk(slots.p2, 4).length;
     E.steps = { done: 0, total: perExam * (mode === 'permute' ? 1 : codes.length) }; E.cancel = false;
     $('ex-progress').classList.remove('hidden'); setProg(0, 'Bắt đầu...');
     setBusy(true);
-    const exams = [], opt = { meta, ref, note: $('ex-note').value.trim() };
+    const exams = [], opt = { meta, ref, bookId, useImages, note: $('ex-note').value.trim() };
     try {
       for (let k = 0; k < codes.length; k++) {
         if (E.cancel) break;
@@ -397,10 +526,11 @@ CHỈ trả về JSON hợp lệ:
     const R = E.result;
     $('ex-results').innerHTML = E.exams.map((ex, i) => {
       const nT = ex.p2.reduce((s, c) => s + c.y.filter(y => y.dung).length, 0), nAll = ex.p2.length * 4;
+      const nImg = ex.p1.filter(q => q.image).length + ex.p2.filter(c => c.image).length;
       return `<div class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div><div class="font-bold text-white text-base">Mã đề ${esc(ex.code)}</div>
-            <div class="text-xs text-slate-400">Phần I: ${ex.p1.length} câu • Phần II: ${ex.p2.length} câu (${nT}/${nAll} ý đúng)</div></div>
+            <div class="text-xs text-slate-400">Phần I: ${ex.p1.length} câu • Phần II: ${ex.p2.length} câu (${nT}/${nAll} ý đúng)${nImg ? ` • <span class="text-indigo-300 font-semibold">🖼️ ${nImg} câu có hình</span>` : ''}</div></div>
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ok" data-ex="de" data-i="${i}">⬇️ Đề (Word)</button>
             <button class="btn btn-p" data-ex="key" data-i="${i}">⬇️ Đáp án + HD chấm (Word)</button>
@@ -420,10 +550,12 @@ CHỈ trả về JSON hợp lệ:
     $('ex-compare').innerHTML = `<table class="w-full"><thead><tr><th>Nội dung</th><th>P.I Biết</th><th>P.I Hiểu</th><th>P.I VD</th><th>P.II Biết</th><th>P.II Hiểu</th><th>P.II VD</th></tr></thead><tbody>${rowsHtml}<tr class="font-bold"><td>Tổng</td>${tt.map((v, j) => `<td class="text-center">${v}/${ts[j]}</td>`).join('')}</tr></tbody></table><p class="text-[11px] text-slate-500 mt-1">Số liệu dạng “thực tế đề / theo ma trận” (Phần II tính theo số ý), đối chiếu với mã đề ${esc(ex0.code)}.</p>`;
   }
   function previewHtml(ex) {
-    const p1 = ex.p1.map((q, i) => `<div><div class="font-semibold text-slate-100">Câu ${i + 1}. <span class="text-[10px] px-1 rounded bg-purple-950 text-purple-300 border border-purple-800">${LV[q.lv]}</span> ${esc(q.cauHoi)}</div>
+    const p1 = ex.p1.map((q, i) => `<div><div class="font-semibold text-slate-100">Câu ${i + 1}. <span class="text-[10px] px-1 rounded bg-purple-950 text-purple-300 border border-purple-800">${LV[q.lv]}</span>${q.image ? ' <span class="text-[10px] px-1 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">🖼️ Có hình</span>' : ''} ${esc(q.cauHoi)}</div>
+      ${q.image && QM.questionImageHtml ? QM.questionImageHtml(q.image) : ''}
       <div class="grid sm:grid-cols-2 gap-x-4 text-xs pl-3">${q.phuongAn.map((o, j) => `<div class="${j === q.dapAn ? 'text-emerald-300 font-bold' : 'text-slate-300'}">${LETTERS[j]}. ${esc(o)}${j === q.dapAn ? ' ✓' : ''}</div>`).join('')}</div>
       <div class="text-[11px] text-slate-400 italic pl-3">💡 ${esc(q.giaiThich)}</div></div>`).join('');
-    const p2 = ex.p2.map((c, i) => `<div><div class="font-semibold text-slate-100">Câu ${i + 1}. ${esc(c.dan)}</div>
+    const p2 = ex.p2.map((c, i) => `<div><div class="font-semibold text-slate-100">Câu ${i + 1}.${c.image ? ' <span class="text-[10px] px-1 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">🖼️ Có hình</span>' : ''} ${esc(c.dan)}</div>
+      ${c.image && QM.questionImageHtml ? QM.questionImageHtml(c.image) : ''}
       ${c.y.map((y, j) => `<div class="text-xs pl-3"><span class="${y.dung ? 'text-emerald-300' : 'text-rose-300'} font-bold">${YL[j]}) [${y.dung ? 'Đúng' : 'Sai'}]</span> <span class="text-[10px] text-purple-300">${LV[y.lv]}</span> ${esc(y.noiDung)}<div class="text-[11px] text-slate-400 italic pl-3">💡 ${esc(y.giaiThich)}</div></div>`).join('')}</div>`).join('');
     return (p1 ? '<div class="font-bold text-purple-300">PHẦN I</div>' + p1 : '') + (p2 ? '<div class="font-bold text-purple-300 pt-2">PHẦN II</div>' + p2 : '');
   }
@@ -460,6 +592,23 @@ CHỈ trả về JSON hợp lệ:
     return o.map((x, i) => new d.Paragraph({ spacing: { after: 40 }, indent: { left: 340, hanging: 0 }, children: [tr(`${LETTERS[i]}. ${x}`)] }));
   }
 
+  async function docImageParas(imgRef) {
+    if (!imgRef || !QM.imageToPngBytes) return [];
+    const d = D(), im = await QM.imageToPngBytes(imgRef, 360);
+    if (!im || !im.data) return [];
+    const info = QM.resolveImage ? QM.resolveImage(imgRef) : null;
+    const out = [new d.Paragraph({
+      alignment: d.AlignmentType.CENTER,
+      keepNext: true,
+      spacing: { before: 60, after: info && info.caption ? 30 : 80 },
+      children: [new d.ImageRun({ type: 'png', data: im.data, transformation: { width: im.width, height: im.height } })]
+    })];
+    if (info && info.caption) {
+      out.push(P(info.caption, { align: d.AlignmentType.CENTER, keepNext: true, after: 80, run: { italics: true, size: 22 } }));
+    }
+    return out;
+  }
+
   async function examBlob(ex) {
     const d = D(), R = E.result, t = { n1: ex.p1.length, n2: ex.p2.length };
     const pt1 = t.n1 ? R.d1 / t.n1 : 0, pt2 = t.n2 ? R.d2 / t.n2 : 0;
@@ -469,24 +618,28 @@ CHỈ trả về JSON hợp lệ:
     if (t.n1) {
       body.push(P([tr('PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn. ', { bold: true }), tr(`(${fmt(R.d1)} điểm)`, { italics: true })], { keepNext: true, after: 40 }));
       body.push(P(`Thí sinh trả lời từ câu 1 đến câu ${t.n1}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.`, { run: { italics: true }, keepNext: true, after: 100 }));
-      ex.p1.forEach((q, i) => {
+      for (let i = 0; i < ex.p1.length; i++) {
+        const q = ex.p1[i];
         const ps = paras(q.cauHoi);
         body.push(new d.Paragraph({ spacing: { after: 40, line: 300 }, keepNext: true, children: [tr(`Câu ${i + 1}. `, { bold: true }), tr(ps.length ? String(q.cauHoi).split(/\n+/)[0].trim() : '')] }));
         String(q.cauHoi).split(/\n+/).slice(1).filter(s => s.trim()).forEach(s => body.push(P(s.trim(), { keepNext: true, after: 40 })));
-        optionParas(q).forEach((p, k, a) => body.push(p));
+        if (q.image) (await docImageParas(q.image)).forEach(p => body.push(p));
+        optionParas(q).forEach(p => body.push(p));
         body.push(P('', { after: 40 }));
-      });
+      }
     }
     if (t.n2) {
       body.push(P([tr('PHẦN II. Câu trắc nghiệm đúng sai. ', { bold: true }), tr(`(${fmt(R.d2)} điểm)`, { italics: true })], { keepNext: true, after: 40 }));
       body.push(P(`Thí sinh trả lời từ câu 1 đến câu ${t.n2}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`, { run: { italics: true }, keepNext: true, after: 100 }));
-      ex.p2.forEach((c, i) => {
+      for (let i = 0; i < ex.p2.length; i++) {
+        const c = ex.p2[i];
         const lines = String(c.dan).split(/\n+/).filter(s => s.trim());
         body.push(new d.Paragraph({ spacing: { after: 40, line: 300 }, keepNext: true, children: [tr(`Câu ${i + 1}. `, { bold: true }), tr(lines[0] || '')] }));
         lines.slice(1).forEach(s => body.push(P(s.trim(), { keepNext: true, after: 40 })));
+        if (c.image) (await docImageParas(c.image)).forEach(p => body.push(p));
         c.y.forEach((y, j) => body.push(new d.Paragraph({ spacing: { after: 40, line: 300 }, indent: { left: 340 }, keepNext: j < 3, children: [tr(`${YL[j]}) ${y.noiDung}`)] })));
         body.push(P('', { after: 40 }));
-      });
+      }
     }
     body.push(P('------------ HẾT ------------', { align: d.AlignmentType.CENTER, run: { bold: true }, after: 40 }));
     body.push(P('Thí sinh không được sử dụng tài liệu. Cán bộ coi thi không giải thích gì thêm.', { align: d.AlignmentType.CENTER, run: { italics: true, size: 22 } }));
@@ -589,8 +742,9 @@ CHỈ trả về JSON hợp lệ:
       if (b.dataset.ex === 'de') save(await examBlob(ex), fname('De', ex));
       else if (b.dataset.ex === 'key') save(await keyBlob(ex), fname('DapAn', ex));
       else if (b.dataset.ex === 'live') {
-        const qs = ex.p1.map(q => ({ question: q.cauHoi, options: q.phuongAn.slice(), answer: q.dapAn, explanation: q.giaiThich }))
-          .concat(ex.p2.map(c => ({ type: 'tf', question: c.dan, statements: c.y.map(y => ({ text: y.noiDung, answer: !!y.dung, explanation: y.giaiThich || '' })), explanation: '' })));
+        const lvCodes = ['nhanbiet', 'thonghieu', 'vandung'];
+        const qs = ex.p1.map(q => ({ question: q.cauHoi, options: q.phuongAn.slice(), answer: q.dapAn, explanation: q.giaiThich, level: lvCodes[q.lv] || '', ...(q.image ? { image: q.image } : {}) }))
+          .concat(ex.p2.map(c => ({ type: 'tf', question: c.dan, statements: c.y.map(y => ({ text: y.noiDung, answer: !!y.dung, explanation: y.giaiThich || '' })), explanation: '', ...(c.image ? { image: c.image } : {}) })));
         if (!qs.length) return QM.toast('Mã đề này chưa có câu hỏi.', 'error');
         const a = app(); a.setQuiz({ title: `${E.result.meta.kyThi || 'Đề kiểm tra'} - Mã ${ex.code}`, subject: E.result.meta.mon || '', grade: E.result.meta.lop ? 'Lớp ' + E.result.meta.lop : '', scopeLabel: 'Đề theo ma trận', questions: qs });
         a.setTopic(`${E.result.meta.kyThi || 'Đề kiểm tra'} - Mã ${ex.code}`); a.setView('create');

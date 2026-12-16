@@ -187,6 +187,7 @@
           </details>
 
           <div class="space-y-2 pt-1">
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" id="ai-use-img" checked class="accent-purple-500"><span>🖼️ Tạo kèm <b>1–3 câu có hình ảnh</b> (ưu tiên hình trong SGK Kết nối tri thức) làm dữ kiện</span></label>
             <button id="btn-generate" class="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-red-500 text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60">
               <span id="gen-spin" class="hidden animate-spin">🌀</span><span id="gen-text">✨ Tạo đề bằng AI theo phạm vi đã chọn</span>
             </button>
@@ -283,6 +284,10 @@
             <label class="flex items-start gap-2 cursor-pointer"><input type="radio" name="ex-mode" value="diff" checked class="mt-1 accent-purple-500"><span><b>Mỗi mã đề một nội dung khác nhau</b> (AI soạn riêng từng đề, cùng ma trận và độ khó). Tốn nhiều lượt gọi AI hơn.</span></label>
             <label class="flex items-start gap-2 cursor-pointer"><input type="radio" name="ex-mode" value="permute" class="mt-1 accent-purple-500"><span><b>Cùng nội dung, đảo thứ tự câu và phương án</b> (soạn 1 đề rồi hoán vị thành các mã đề). Nhanh, ít tốn lượt AI.</span></label>
           </div>
+          <label class="flex items-start gap-2 cursor-pointer rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-3 text-xs text-indigo-200 select-none">
+            <input id="ex-use-img" type="checkbox" checked class="mt-0.5 accent-indigo-500">
+            <span>🖼️ <b>Tạo kèm 1–3 câu có hình ảnh trong mỗi đề</b> (ưu tiên hình trong SGK Kết nối tri thức làm dữ kiện; tự động hiển thị ở bản xem trước, nhúng vào file Word <code>.docx</code> và đồng bộ khi đưa sang Phòng thi / Giao bài).</span>
+          </label>
           <div><label class="lbl">Yêu cầu bổ sung cho AI (tùy chọn)</label><textarea id="ex-note" rows="2" class="inp" placeholder="Ví dụ: ưu tiên tình huống thực tiễn ở địa phương; tránh câu hỏi tính toán phức tạp..."></textarea></div>
           <div class="flex flex-wrap items-center gap-2">
             <button id="ex-btn-gen" class="px-6 py-3 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-red-500 text-white font-bold text-sm shadow-lg disabled:opacity-60">✨ Tạo bộ đề</button>
@@ -439,6 +444,7 @@
             </div>
           </div>
           <h3 class="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white leading-relaxed text-center" id="hq-text"></h3>
+          <div id="hq-img" class="hidden"></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="hq-options"></div>
         </div>
 
@@ -559,6 +565,7 @@
   <footer class="border-t border-slate-800/80 bg-slate-950 py-4 px-4 text-center text-xs text-slate-500">AI QuizMaster - Hệ thống phát triển bởi Nguyễn Văn Hoàng, giáo viên Trường THPT Chi Lăng, Lạng Sơn</footer>
 
   <script src="config.js"></script>
+  <script src="sgk-figures.js"></script>
   <script src="common.js"></script>
   <script src="sgk.js"></script>
   <script src="vendor/docx.iife.js"></script>

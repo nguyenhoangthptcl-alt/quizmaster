@@ -23,13 +23,13 @@
   }
   const counts = quiz => {
     const qs = (quiz && quiz.questions) || [];
-    const tf = qs.filter(isTf).length, sa = qs.filter(isSa).length;
-    return { mcq: qs.length - tf - sa, tf, sa };
+    const tf = qs.filter(isTf).length, sa = qs.filter(isSa).length, img = qs.filter(q => q && (q.image || q.img)).length;
+    return { mcq: qs.length - tf - sa, tf, sa, img };
   };
   function onSrc() {
     const s = sources.find(x => x.id === $('as-src').value) || sources[0]; if (!s) return;
     const c = counts(s.quiz);
-    $('as-src-info').textContent = `Có ${c.mcq} câu nhiều lựa chọn, ${c.tf} câu đúng/sai` + (c.sa ? ` và ${c.sa} câu trả lời ngắn.` : '.');
+    $('as-src-info').textContent = `Có ${c.mcq} câu nhiều lựa chọn, ${c.tf} câu đúng/sai` + (c.sa ? `, ${c.sa} câu trả lời ngắn` : '') + (c.img ? ` (🖼️ ${c.img} câu có hình).` : '.');
     $('as-n-mcq').value = c.mcq; $('as-n-tf').value = c.tf;
     $('as-t-mcq').checked = c.mcq > 0; $('as-t-tf').checked = c.tf > 0;
     if ($('as-sa-wrap')) {
@@ -69,9 +69,9 @@
     if (openAt && closeAt && closeAt <= openAt) return QM.toast('Thời điểm đóng phải sau thời điểm mở.', 'error');
     const qs = [], key = [];
     // Luôn cố định thứ tự các phần theo chuẩn đề thi Bộ GD&ĐT: Phần I -> Phần II -> Phần III (nếu có)
-    mcq.forEach(q => { qs.push({ t: 'mcq', q: q.question, o: q.options.slice(0, 4) }); key.push({ a: q.answer, e: q.explanation || '' }); });
-    tf.forEach(q => { qs.push({ t: 'tf', q: q.question, s: q.statements.map(x => x.text) }); key.push({ a: q.statements.map(x => !!x.answer), e: q.statements.map(x => x.explanation || '') }); });
-    sa.forEach(q => { qs.push({ t: 'sa', q: q.question }); key.push({ a: q.answer !== undefined ? q.answer : '', e: q.explanation || '' }); });
+    mcq.forEach(q => { const im = q.image || q.img; qs.push({ t: 'mcq', q: q.question, o: q.options.slice(0, 4), ...(im ? { img: im } : {}) }); key.push({ a: q.answer, e: q.explanation || '' }); });
+    tf.forEach(q => { const im = q.image || q.img; qs.push({ t: 'tf', q: q.question, s: q.statements.map(x => x.text), ...(im ? { img: im } : {}) }); key.push({ a: q.statements.map(x => !!x.answer), e: q.statements.map(x => x.explanation || '') }); });
+    sa.forEach(q => { const im = q.image || q.img; qs.push({ t: 'sa', q: q.question, ...(im ? { img: im } : {}) }); key.push({ a: q.answer !== undefined ? q.answer : '', e: q.explanation || '' }); });
     const u = a.user(), db = a.db();
     $('as-create').disabled = true; $('as-msg').textContent = 'Đang tạo...';
     try {

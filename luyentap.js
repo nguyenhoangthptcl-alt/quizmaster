@@ -205,23 +205,24 @@
   }
 
   /* ---------- Hiển thị câu hỏi dùng chung ---------- */
+  const qImgHtml = q => ((q && (q.img || q.image)) && QM.questionImageHtml) ? QM.questionImageHtml(q.img || q.image) : '';
   function reviewHtml(i, q, k, a, num, perm) {
-    const e = k.e;
+    const e = k.e, ih = qImgHtml(q);
     if (q.t === 'tf') {
       const str = typeof a === 'string' ? a : '----', ka = QM.arr(k.a), ex = QM.arr(e);
       const p = validPerm(perm, (q.s || []).length) ? perm : (q.s || []).map((_, j) => j);
-      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
+      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${ih}` +
         p.map((orig, d) => { const t = q.s[orig], ch = str.charAt(orig), ok = (ch === 'T' && ka[orig] === true) || (ch === 'F' && ka[orig] === false); return `<div class="text-xs p-2 rounded-lg border ${ok ? 'border-emerald-700 bg-emerald-950/40' : 'border-rose-700 bg-rose-950/40'}"><b>${YL[d]})</b> ${esc(t)}<div class="mt-1">Em chọn: <b>${ch === 'T' ? 'Đúng' : ch === 'F' ? 'Sai' : 'chưa chọn'}</b> • Đáp án: <b class="${ka[orig] ? 'text-emerald-300' : 'text-rose-300'}">${ka[orig] ? 'Đúng' : 'Sai'}</b></div>${ex[orig] ? `<div class="mt-1 text-slate-300 italic">💡 ${esc(ex[orig])}</div>` : ''}</div>`; }).join('') + '</div>';
     }
     if (isSa(q)) {
       const has = a !== undefined && String(a).trim() !== '', ok = has && QM.matchSa(a, k.a);
       const ansTxt = Array.isArray(k.a) ? k.a.join(' hoặc ') : String(k.a == null ? '' : k.a);
-      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
+      return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${ih}` +
         `<div class="text-xs p-2.5 rounded-lg border ${ok ? 'border-emerald-600 bg-emerald-950/50 text-emerald-100' : 'border-rose-600 bg-rose-950/50 text-rose-100'}">Em trả lời: <b>${has ? esc(a) : '(chưa trả lời)'}</b>${ok ? ' ✓' : ' ✗'} • Đáp án đúng: <b class="text-emerald-300">${esc(ansTxt)}</b></div>` +
         (e ? `<p class="text-[11px] text-slate-400 italic">💡 ${esc(e)}</p>` : '') + '</div>';
     }
     const p = validPerm(perm, (q.o || []).length) ? perm : (q.o || []).map((_, j) => j);
-    return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>` +
+    return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${ih}` +
       p.map((orig, d) => { const o = q.o[orig]; return `<div class="text-xs p-2 rounded-lg border ${orig === k.a ? 'border-emerald-600 bg-emerald-950/50 text-emerald-100' : (orig === a ? 'border-rose-600 bg-rose-950/50 text-rose-100' : 'border-slate-800 text-slate-300')}"><b>${L[d]}.</b> ${esc(o)}${orig === k.a ? ' ✓' : ''}${orig === a && orig !== k.a ? ' ✗ (em chọn)' : ''}${orig === a && orig === k.a ? ' (em chọn)' : ''}</div>`; }).join('') +
       (a === undefined ? '<div class="text-xs text-amber-300">Em chưa trả lời câu này.</div>' : '') + (e ? `<p class="text-[11px] text-slate-400 italic">💡 ${esc(e)}</p>` : '') + '</div>';
   }
@@ -287,6 +288,7 @@
       ? 'PHẦN II. TRẮC NGHIỆM ĐÚNG SAI — chọn Đúng hoặc Sai cho từng ý'
       : (isSa(q) ? 'PHẦN III. TRẢ LỜI NGẮN — nhập đáp án của em' : 'PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN — chọn 1 đáp án đúng');
     $('pr-q').textContent = `Câu ${it.numInPart}. ` + q.q;
+    if ($('pr-img')) { const ih = qImgHtml(q); $('pr-img').innerHTML = ih; $('pr-img').classList.toggle('hidden', !ih); }
     $('pr-fb').classList.add('hidden'); $('pr-next').classList.add('hidden');
     const needCheckBtn = q.t === 'tf' || isSa(q);
     $('pr-check').classList.toggle('hidden', !needCheckBtn); $('pr-check').disabled = true;
@@ -507,10 +509,10 @@
       const group = S.layout.filter(it => it.part === pt.id);
       if (!group.length) return '';
       const cards = group.map(it => {
-        const i = it.i, q = S.qs[i], num = it.numInPart;
-        if (q.t === 'tf') return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-amber-300 text-[11px] mr-1">[Đúng/Sai]</span>Câu ${num}. ${esc(q.q)}</p>${it.perm.map((orig, d) => `<div class="p-2.5 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[d]})</b> ${esc(q.s[orig])}</span><span class="flex gap-2"><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="T">Đúng</button><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="F">Sai</button></span></div>`).join('')}</div>`;
-        if (isSa(q)) return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-purple-300 text-[11px] mr-1">[Trả lời ngắn]</span>Câu ${num}. ${esc(q.q)}</p><input type="text" maxlength="60" autocomplete="off" class="inp sa-inp" data-qi="${i}" placeholder="Nhập đáp án ngắn gọn..."></div>`;
-        return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${it.perm.map((orig, d) => `<button class="opt" data-qi="${i}" data-orig="${orig}"><b>${L[d]}.</b> ${esc(q.o[orig])}</button>`).join('')}</div>`;
+        const i = it.i, q = S.qs[i], num = it.numInPart, ih = qImgHtml(q);
+        if (q.t === 'tf') return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-amber-300 text-[11px] mr-1">[Đúng/Sai]</span>Câu ${num}. ${esc(q.q)}</p>${ih}${it.perm.map((orig, d) => `<div class="p-2.5 rounded-xl border border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2"><span class="text-sm flex-1 min-w-[200px]"><b>${YL[d]})</b> ${esc(q.s[orig])}</span><span class="flex gap-2"><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="T">Đúng</button><button class="tfb" data-qi="${i}" data-orig="${orig}" data-v="F">Sai</button></span></div>`).join('')}</div>`;
+        if (isSa(q)) return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line"><span class="text-purple-300 text-[11px] mr-1">[Trả lời ngắn]</span>Câu ${num}. ${esc(q.q)}</p>${ih}<input type="text" maxlength="60" autocomplete="off" class="inp sa-inp" data-qi="${i}" placeholder="Nhập đáp án ngắn gọn..."></div>`;
+        return `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2" data-q="${i}"><p class="font-bold text-sm whitespace-pre-line">Câu ${num}. ${esc(q.q)}</p>${ih}${it.perm.map((orig, d) => `<button class="opt" data-qi="${i}" data-orig="${orig}"><b>${L[d]}.</b> ${esc(q.o[orig])}</button>`).join('')}</div>`;
       }).join('');
       return `<div class="space-y-3">${partHeaderHtml(pt.id, group.length)}${cards}</div>`;
     }).join('');
