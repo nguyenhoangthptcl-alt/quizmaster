@@ -287,7 +287,6 @@
     if (typeof r === 'object') {
       const fid = r.figureId || r.hinhId || r.sgkId || r.image || r.img || '';
       if (fid) return QM.normalizeImageRef(String(fid));
-      if (r.svg || r.hinhSvg) return QM.sanitizeSvg(String(r.svg || r.hinhSvg));
       return '';
     }
     const s = String(r).trim();
@@ -297,9 +296,8 @@
       if (fig) return 'sgk:' + fig.id;
     }
     if (/^sgk:[a-z0-9_-]+$/i.test(s)) return window.SGKFigures && window.SGKFigures.get(s) ? s : '';
-    if (/<svg[\s>]/i.test(s)) return QM.sanitizeSvg(s);
     if (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(s)) return s;
-    if (/^(https?:\/\/|assets\/|sgk\/)/i.test(s)) return s;
+    if (/^(https?:\/\/|assets\/|sgk\/|thuvienanh\/)/i.test(s)) return s;
     return '';
   };
 
@@ -310,14 +308,11 @@
     if (s.startsWith('sgk:') || (window.SGKFigures && window.SGKFigures.get(s))) {
       const fig = window.SGKFigures && window.SGKFigures.get(s);
       if (!fig) return null;
-      if (!_svgCache[fig.id]) _svgCache[fig.id] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fig.svg);
-      return { src: _svgCache[fig.id], caption: fig.caption || '', label: fig.label || '', isSgk: true, id: fig.id };
+      const src = fig.file || (fig.svg ? (_svgCache[fig.id] || (_svgCache[fig.id] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fig.svg))) : '');
+      if (!src) return null;
+      return { src, caption: fig.caption || '', label: fig.label || '', isSgk: true, id: fig.id };
     }
-    if (/<svg[\s>]/i.test(s)) {
-      const uri = QM.sanitizeSvg(s);
-      return uri ? { src: uri, caption: 'Hình minh họa dữ kiện câu hỏi', label: '', isSgk: false } : null;
-    }
-    if (/^(data:image\/|https?:\/\/|assets\/|sgk\/)/i.test(s)) {
+    if (/^(data:image\/|https?:\/\/|assets\/|sgk\/|thuvienanh\/)/i.test(s)) {
       return { src: s, caption: '', label: '', isSgk: false };
     }
     return null;
@@ -403,7 +398,33 @@
     });
   };
 
-  // Kết xuất mọi định dạng hình (sgk:..., SVG, JPEG/PNG) thành PNG ArrayBuffer sắc nét để nhúng vào Word (.docx)
+  const _imgB64Cache = {};
+  QM.loadImageParts = async function (figs) {
+    if (!Array.isArray(figs) || !figs.length || typeof fetch !== 'function') return [];
+    const parts = [];
+    for (const f of figs) {
+      if (!f || !f.file) continue;
+      try {
+        if (!_imgB64Cache[f.file]) {
+          const r = await fetch(f.file);
+          if (!r.ok) continue;
+          const ab = await r.arrayBuffer();
+          const u8 = new Uint8Array(ab);
+          let bin = '';
+          const step = 0x8000;
+          for (let i = 0; i < u8.length; i += step) {
+            bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
+          }
+          _imgB64Cache[f.file] = btoa(bin);
+        }
+        parts.push({ text: `[HÌNH SGK ĐÍNH KÈM] figureId="${f.id}" — ${f.label || f.caption || ''}:` });
+        parts.push({ inline_data: { mime_type: 'image/jpeg', data: _imgB64Cache[f.file] } });
+      } catch (e) { }
+    }
+    return parts;
+  };
+
+  // Kết xuất mọi định dạng hình (thuvienanh/..., JPEG/PNG) thành PNG ArrayBuffer sắc nét để nhúng vào Word (.docx)
   QM.imageToPngBytes = function (imgRef, maxWidthDoc) {
     maxWidthDoc = maxWidthDoc || 340;
     return new Promise(resolve => {

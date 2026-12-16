@@ -217,7 +217,7 @@ NHIỆM VỤ: soạn PHẦN I - câu trắc nghiệm nhiều phương án lựa 
 
 ${slots.map(s => {
       const im = imgMap[s.n];
-      const tag = im ? (im.mode === 'sgk' ? ` [BẮT BUỘC DÙNG HÌNH SGK figureId="${im.fig.id}" LÀM DỮ KIỆN]` : ' [BẮT BUỘC VẼ HÌNH "svg" KIỂU SGK LÀM DỮ KIỆN]') : '';
+      const tag = (im && im.mode === 'sgk') ? ` [BẮT BUỘC DÙNG HÌNH SGK ĐÍNH KÈM figureId="${im.fig.id}" LÀM DỮ KIỆN]` : '';
       return `Câu ${s.n}: [Mức ${LV[s.lv]}]${tag} Nội dung: ${rowLabel(bp.rows, s.row)}`;
     }).join('\n')}
 
@@ -225,7 +225,7 @@ ${commonRules(ctx)}${imgRules}
 - Phương án nhiễu hợp lí, độ dài các phương án tương đương; KHÔNG dùng "cả A và B đúng", "tất cả đều đúng/sai".
 - "giaiThich": hướng dẫn chấm chi tiết 2-4 câu: vì sao đáp án đúng, các phương án còn lại sai ở đâu.
 
-CHỈ trả về JSON hợp lệ (phuongAn không có chữ A., B. ở đầu; "so" là số câu như trên; câu có hình thêm "figureId" hoặc "svg" theo đúng chỉ định):
+CHỈ trả về JSON hợp lệ (phuongAn không có chữ A., B. ở đầu; "so" là số câu như trên; câu có hình thêm "figureId" theo đúng chỉ định):
 {"cau":[{"so":1,"cauHoi":"...","phuongAn":["...","...","...","..."],"dapAn":"A","giaiThich":"...","figureId":"..."}]}`;
   }
   function p2Prompt(bp, slots, ctx) {
@@ -236,7 +236,7 @@ NHIỆM VỤ: soạn PHẦN II - câu trắc nghiệm đúng/sai theo GDPT 2018.
 
 ${slots.map(s => {
       const im = imgMap[s.n];
-      const tag = im ? (im.mode === 'sgk' ? ` [BẮT BUỘC DÙNG HÌNH SGK figureId="${im.fig.id}" LÀM DỮ KIỆN CHO DẪN & 4 Ý]` : ' [BẮT BUỘC VẼ HÌNH "svg" KIỂU SGK LÀM DỮ KIỆN]') : '';
+      const tag = (im && im.mode === 'sgk') ? ` [BẮT BUỘC DÙNG HÌNH SGK ĐÍNH KÈM figureId="${im.fig.id}" LÀM DỮ KIỆN CHO DẪN & 4 Ý]` : '';
       return `Câu ${s.n}:${tag} ` + s.ys.map((y, j) => `ý ${YL[j]}) [Mức ${LV[y.lv]}] Nội dung: ${rowLabel(bp.rows, y.row)}`).join('\n   ');
     }).join('\n')}
 
@@ -245,7 +245,7 @@ ${commonRules(ctx)}${imgRules}
 - Mỗi ý là mệnh đề khẳng định rõ ràng, kết luận được Đúng hoặc Sai dứt khoát (không mơ hồ). Mỗi câu nên có cả ý đúng và ý sai.
 - "giaiThich" của từng ý: nêu căn cứ; nếu ý sai thì nêu mệnh đề đúng sửa lại.
 
-CHỈ trả về JSON hợp lệ (câu có hình thêm "figureId" hoặc "svg" theo đúng chỉ định):
+CHỈ trả về JSON hợp lệ (câu có hình thêm "figureId" theo đúng chỉ định):
 {"cau":[{"so":1,"dan":"...","figureId":"...","y":[{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."},{"noiDung":"...","dung":true,"giaiThich":"..."},{"noiDung":"...","dung":false,"giaiThich":"..."}]}]}`;
   }
 
@@ -302,37 +302,20 @@ CHỈ trả về JSON hợp lệ (câu có hình thêm "figureId" hoặc "svg" t
       }
     }
 
-    // Nếu chưa khớp được hình SGK có sẵn nào (vd môn khác hoặc bài chưa có trong danh mục), chỉ định 1-2 câu tự vẽ SVG kiểu SGK
-    const svgTarget = count === 0 ? Math.min(quota, 2) : (count < 2 && totalQ >= 8 ? 2 : count);
-    if (count < svgTarget) {
-      const rest = allSlots.filter(c => !usedSlotKey.has(c.part + ':' + c.n));
-      rest.sort((a, b) => b.lv - a.lv);
-      const stepIdx = Math.max(1, Math.floor(rest.length / Math.max(1, svgTarget - count)));
-      for (let i = 0; i < rest.length && count < svgTarget; i += stepIdx) {
-        const c = rest[(i + (examIdx || 0)) % rest.length];
-        const key = c.part + ':' + c.n;
-        if (usedSlotKey.has(key)) continue;
-        plan[c.part][c.n] = { mode: 'svg' };
-        usedSlotKey.add(key);
-        count++;
-      }
-    }
+    // Chỉ sử dụng hình ảnh thật từ kho ảnh SGK trong thư mục thuvienanh/ (không dùng ảnh tự tạo)
     return plan;
   }
 
   function examImageRuleText(slots, imgMap, noun) {
-    const targets = slots.filter(s => imgMap && imgMap[s.n]);
+    const targets = slots.filter(s => imgMap && imgMap[s.n] && imgMap[s.n].mode === 'sgk');
     if (!targets.length) {
-      return `\n- Ở nhóm câu này KHÔNG gắn hình ảnh: KHÔNG thêm trường "figureId"/"svg" và KHÔNG viết "quan sát hình bên/hình dưới".`;
+      return `\n- Ở nhóm câu này KHÔNG gắn hình ảnh: KHÔNG thêm trường "figureId" và KHÔNG viết "quan sát hình bên/hình dưới".`;
     }
     const lines = targets.map(s => {
       const im = imgMap[s.n];
-      if (im.mode === 'sgk') {
-        return `   • Câu ${s.n}: BẮT BUỘC trả kèm "figureId": "${im.fig.id}" (Hình SGK Kết nối tri thức: ${im.fig.label}). Nội dung ${noun} PHẢI yêu cầu thí sinh quan sát hình làm dữ kiện cần thiết để trả lời, khớp chính xác 100% các kí hiệu trên hình và KHÔNG chép sẵn đáp án vào đề. Mô tả chi tiết hình "${im.fig.id}": ${im.fig.aiDesc}`;
-      }
-      return `   • Câu ${s.n}: BẮT BUỘC trả kèm "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 460 210'>...</svg>" vẽ sơ đồ/hình kỹ thuật chuẩn phong cách SGK Kết nối tri thức (nền trắng, nét rõ, chỉ ghi kí hiệu dữ kiện trung tính như (1), (2), R1, U..., tuyệt đối KHÔNG viết lộ đáp án vào hình, không dùng <script>/ảnh ngoài, mọi ký tự & viết &amp;); ${noun} phải dùng hình này làm dữ kiện bắt buộc.`;
+      return `   • Câu ${s.n}: BẮT BUỘC dùng ảnh gốc SGK đã đính kèm trong phần nội dung đa phương tiện với "figureId": "${im.fig.id}" (${im.fig.label}). Nội dung ${noun} PHẢI yêu cầu thí sinh quan sát trực tiếp hình ảnh đính kèm đó làm dữ kiện cần thiết để trả lời, khớp chính xác 100% các chi tiết/kí hiệu nhìn thấy trên hình và KHÔNG chép sẵn đáp án vào đề.`;
     });
-    return `\n- YÊU CẦU CÂU HỎI CÓ HÌNH ẢNH DỮ KIỆN (SGK KẾT NỐI TRI THỨC):\n${lines.join('\n')}\n   • Các câu còn lại KHÔNG được chỉ định ở trên: KHÔNG gắn "figureId"/"svg" và TUYỆT ĐỐI KHÔNG viết "như hình bên/quan sát hình".`;
+    return `\n- YÊU CẦU CÂU HỎI CÓ HÌNH ẢNH DỮ KIỆN (ẢNH GỐC SGK KẾT NỐI TRI THỨC ĐÍNH KÈM):\n${lines.join('\n')}\n   • Các câu còn lại KHÔNG được chỉ định ở trên: KHÔNG gắn "figureId", KHÔNG tự tạo SVG và TUYỆT ĐỐI KHÔNG viết "như hình bên/quan sát hình".`;
   }
 
   function normP1(r, planSlot) {
@@ -374,7 +357,9 @@ CHỈ trả về JSON hợp lệ (câu có hình thêm "figureId" hoặc "svg" t
     let todo = slots.slice();
     for (let attempt = 0; attempt < 3 && todo.length && !E.cancel; attempt++) {
       const prompt = (kind === 1 ? p1Prompt : p2Prompt)(bp, todo, ctx);
-      const raw = a.parseJsonLoose(await a.callGemini(prompt, { retry: true, onWait: s => setProg(null, `Máy chủ AI đang bận, tự thử lại sau ${s} giây (tiến trình vẫn được giữ)...`) }));
+      const targetFigs = todo.map(s => imgMap[s.n] && imgMap[s.n].fig).filter(Boolean);
+      const imgParts = (targetFigs.length && QM.loadImageParts) ? await QM.loadImageParts(targetFigs) : [];
+      const raw = a.parseJsonLoose(await a.callGemini(prompt, { parts: imgParts, retry: true, onWait: s => setProg(null, `Máy chủ AI đang bận, tự thử lại sau ${s} giây (tiến trình vẫn được giữ)...`) }));
       const list = Array.isArray(raw) ? raw : (raw.cau || raw.questions || []);
       list.forEach((r, idx) => {
         let s = todo.find(x => x.n === parseInt(r && r.so, 10)) || todo[idx];

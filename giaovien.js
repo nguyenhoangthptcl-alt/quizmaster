@@ -441,25 +441,20 @@
     });
   }
   function imageRuleLines(availFigs, needImg, isTfMode, count) {
-    if (!needImg || needImg <= 0) return [];
-    const figs = (availFigs || []).slice(0, 8);
+    const figs = (availFigs || []).slice(0, 6);
+    if (!needImg || needImg <= 0 || !figs.length) return [];
     const nSgk = Math.min(needImg, figs.length);
-    const nSvg = Math.max(0, needImg - nSgk);
     const lines = [
-      `9. CÂU HỎI CÓ SỬ DỤNG HÌNH ẢNH TRONG SÁCH GIÁO KHOA LÀM DỮ KIỆN (BẮT BUỘC ĐÚNG ${needImg} CÂU TRONG ${count} CÂU CỦA LƯỢT NÀY):`
+      `9. CÂU HỎI CÓ SỬ DỤNG HÌNH ẢNH THẬT TRONG SÁCH GIÁO KHOA LÀM DỮ KIỆN (BẮT BUỘC ĐÚNG ${nSgk} CÂU TRONG ${count} CÂU CỦA LƯỢT NÀY):`,
+      `   - Hệ thống đã ĐÍNH KÈM TRỰC TIẾP ${figs.length} ảnh gốc từ SGK Kết nối tri thức trong phần nội dung đa phương tiện gửi kèm.`,
+      `   - Chọn đúng ${nSgk} câu phù hợp nhất để gắn trường "figureId" lấy từ danh sách hình đính kèm dưới đây (mỗi mã hình chỉ dùng tối đa 1 lần, KHÔNG tự vẽ SVG).`,
+      `   - Nội dung ${isTfMode ? 'phần dẫn ("dan") và các ý a, b, c, d' : 'câu hỏi ("question")'} của câu có hình PHẢI yêu cầu học sinh quan sát trực tiếp hình ảnh đính kèm tương ứng (ví dụ: "Quan sát hình vẽ/sơ đồ sau...", "Cho mạch điện/chi tiết như hình bên...") và CHỈ hỏi các chi tiết, kí hiệu, thông số nhìn thấy rõ trên hình đó.`,
+      '   - DANH SÁCH HÌNH SGK KẾT NỐI TRI THỨC ĐÍNH KÈM:'
     ];
-    if (nSgk > 0) {
-      lines.push(`   - ƯU TIÊN HÌNH SGK KẾT NỐI TRI THỨC: Chọn đúng ${nSgk} câu phù hợp nhất để gắn trường "figureId" lấy từ danh sách hình SGK dưới đây (mỗi mã hình chỉ dùng tối đa 1 lần).`);
-      lines.push(`   - Nội dung ${isTfMode ? 'phần dẫn ("dan") và các ý a, b, c, d' : 'câu hỏi ("question")'} của câu có hình PHẢI bắt buộc học sinh quan sát các kí hiệu (1), (2), (3)..., sơ đồ hoặc thông số có thật trong phần "Mô tả chi tiết trên hình" làm DỮ KIỆN trả lời (ví dụ: "Quan sát sơ đồ/hình vẽ sau, bộ phận (2) là...", "Cho mạch điện như hình vẽ..."). Không hỏi chi tiết không có trên hình.`);
-      lines.push('   - DANH SÁCH HÌNH SGK KẾT NỐI TRI THỨC ĐƯỢC PHÉP DÙNG:');
-      figs.forEach(f => {
-        lines.push(`     * figureId: "${f.id}" (Bài ${f.lessons.join(', ')}) — ${f.aiDesc}`);
-      });
-    }
-    if (nSvg > 0) {
-      lines.push(`   - ${nSgk > 0 ? 'Ngoài ra, tạo thêm' : 'Tạo đúng'} ${nSvg} câu có hình vẽ minh họa kỹ thuật/sơ đồ/biểu đồ kiểu SGK Kết nối tri thức bằng trường "svg": chuỗi XML <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 210">...</svg> tự chứa, nền sáng (#ffffff), nét vẽ đậm rõ (#0f172a, #1d4ed8), cỡ chữ 12-14px tiếng Việt không chồng lấn, đánh dấu (1), (2) hoặc ghi số liệu làm DỮ KIỆN để học sinh đọc hình trả lời (TUYỆT ĐỐI không ghi sẵn đáp án lên hình, không dùng thẻ <script> hay ảnh ngoài).`);
-    }
-    lines.push(`   - Các câu còn lại (${Math.max(0, count - needImg)} câu) KHÔNG có trường "figureId" và KHÔNG có trường "svg".`);
+    figs.forEach(f => {
+      lines.push(`     * figureId: "${f.id}" — ${f.label}`);
+    });
+    lines.push(`   - Các câu còn lại (${Math.max(0, count - nSgk)} câu) KHÔNG có trường "figureId".`);
     return lines;
   }
 
@@ -488,8 +483,8 @@
     lines.push('8. Viết tiếng Việt, dùng đúng thuật ngữ và kí hiệu trong tài liệu.');
     lines.push(...imageRuleLines(imgOpt.figs, imgOpt.needImg, false, count));
     if (P.text) lines.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
-    const imgEx = imgOpt.needImg > 0 ? ((imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : ',"svg":"<svg ...>...</svg>"') : '';
-    lines.push('', 'Chỉ trả về JSON hợp lệ, không kèm giải thích hay markdown, theo mẫu (chỉ gắn figureId/svg cho đúng các câu có hình):',
+    const imgEx = (imgOpt.needImg > 0 && imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : '';
+    lines.push('', 'Chỉ trả về JSON hợp lệ, không kèm giải thích hay markdown, theo mẫu (chỉ gắn figureId cho đúng các câu có hình):',
       '{"questions":[{' + (lessons.length ? '"lesson":5,' : '') + `"level":"${sampleLv}"${imgEx},"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}`);
     return lines.join('\n');
   }
@@ -603,8 +598,8 @@
     L.push('8. Viết tiếng Việt chuẩn xác, đúng thuật ngữ SGK.');
     L.push(...imageRuleLines(imgOpt.figs, imgOpt.needImg, true, count));
     if (P.text) L.push('', '<TAI_LIEU>', P.text.slice(0, 150000), '</TAI_LIEU>');
-    const imgEx = imgOpt.needImg > 0 ? ((imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : ',"svg":"<svg ...>...</svg>"') : '';
-    L.push('', 'Chỉ trả về JSON hợp lệ (chỉ gắn figureId/svg cho đúng câu có hình):', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + `"dan":"..."${imgEx},"y":[{"level":"${sampleLvs[0]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[1]}","noiDung":"...","dung":false,"giaiThich":"..."},{"level":"${sampleLvs[2]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[3]}","noiDung":"...","dung":false,"giaiThich":"..."}]}]}`);
+    const imgEx = (imgOpt.needImg > 0 && imgOpt.figs && imgOpt.figs.length) ? `,"figureId":"${imgOpt.figs[0].id}"` : '';
+    L.push('', 'Chỉ trả về JSON hợp lệ (chỉ gắn figureId cho đúng câu có hình):', '{"cau":[{' + (lessons.length ? '"lesson":5,' : '') + `"dan":"..."${imgEx},"y":[{"level":"${sampleLvs[0]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[1]}","noiDung":"...","dung":false,"giaiThich":"..."},{"level":"${sampleLvs[2]}","noiDung":"...","dung":true,"giaiThich":"..."},{"level":"${sampleLvs[3]}","noiDung":"...","dung":false,"giaiThich":"..."}]}]}`);
     return L.join('\n');
   }
   function normTf(r, allowed, defaultLv) {
@@ -637,7 +632,9 @@
       const haveImg = got.filter(q => q.image).length;
       const needImg = Math.max(0, Math.min(need, (tfImgTarget || 0) - haveImg));
       const availFigs = (scopeFigs || []).filter(f => !usedFigIds.has(f.id));
-      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: availFigs, needImg })));
+      const batchFigs = (needImg > 0 && availFigs.length) ? availFigs.slice(0, Math.min(6, Math.max(needImg + 2, 4))) : [];
+      const imgParts = (batchFigs.length && QM.loadImageParts) ? await QM.loadImageParts(batchFigs) : [];
+      const raw = parseJsonLoose(await callGemini(tfPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: batchFigs, needImg }), { parts: imgParts }));
       (Array.isArray(raw) ? raw : (raw.cau || raw.questions || [])).forEach(r => {
         const q = normTf(r, allowed, singleLv); if (!q) return;
         const key = q.question.toLowerCase().replace(/\W+/g, '').slice(0, 60);
@@ -686,7 +683,9 @@
         const haveImg = got.filter(q => q.image).length;
         const needImg = Math.max(0, Math.min(need, mcqImgTarget - haveImg));
         const availFigs = scopeFigs.filter(f => !usedFigIds.has(f.id));
-        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: availFigs, needImg })));
+        const batchFigs = (needImg > 0 && availFigs.length) ? availFigs.slice(0, Math.min(6, Math.max(needImg + 2, 4))) : [];
+        const imgParts = (batchFigs.length && QM.loadImageParts) ? await QM.loadImageParts(batchFigs) : [];
+        const raw = parseJsonLoose(await callGemini(buildPrompt(P, quotas, need, got.map(q => q.question), lvBatch, { figs: batchFigs, needImg }), { parts: imgParts }));
         const r = normalize(raw.questions || raw, allowed, seen, singleLv);
         r.out.forEach(q => { if (q.image && q.image.startsWith('sgk:')) usedFigIds.add(q.image.slice(4)); });
         got = got.concat(r.out);
