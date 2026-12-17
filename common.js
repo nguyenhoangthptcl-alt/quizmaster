@@ -463,4 +463,11 @@
       img.src = info.src;
     });
   };
+
+  // Đăng ký Service Worker tối giản để hỗ trợ cài đặt Web App (PWA) trên điện thoại & máy tính
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && /^https?:$/i.test(location.protocol || '') && typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 })();

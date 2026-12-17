@@ -727,9 +727,229 @@
   }
   $('btn-sample').onclick = loadSample;
 
+  /* ---- Tạo Quiz từ file Word (.docx) / PDF tải lên: AI tự nhận dạng & phân loại nhóm ---- */
+  const readFileAB = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Không đọc được file.')); r.readAsArrayBuffer(f); });
+  function abToB64(ab) { let s = ''; const u = new Uint8Array(ab), n = 0x8000; for (let i = 0; i < u.length; i += n) s += String.fromCharCode.apply(null, u.subarray(i, i + n)); return btoa(s); }
+
+  function docxHtmlToStructuredText(html) {
+    const imgs = [];
+    if (typeof DOMParser === 'undefined') return { text: String(html || '').replace(/<[^>]+>/g, ' '), imgs };
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    // Giữ lại dấu hiệu in đậm / gạch chân (giáo viên thường đánh dấu đáp án đúng trong file Word) và đánh số ảnh nhúng
+    const walk = node => {
+      if (!node) return '';
+      if (node.nodeType === 3) return node.nodeValue || '';
+      if (node.nodeType !== 1) return '';
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'img') {
+        const src = node.getAttribute('src') || '';
+        if (/^data:image\//i.test(src)) {
+          imgs.push(src);
+          return ` [HÌNH ĐÍNH KÈM: img_${imgs.length}] `;
+        }
+        return '';
+      }
+      if (tag === 'br') return '\n';
+      if (tag === 'table') {
+        const rows = [...node.querySelectorAll('tr')].map(tr =>
+          '| ' + [...tr.children].filter(c => /^(td|th)$/i.test(c.tagName)).map(c => walk(c).replace(/\s+/g, ' ').trim()).join(' | ') + ' |'
+        );
+        return '\n[BẢNG]\n' + rows.join('\n') + '\n[HẾT BẢNG]\n';
+      }
+      const inner = [...node.childNodes].map(walk).join('');
+      if (tag === 'u' && inner.trim() && inner.trim().length < 180) return `[GẠCH CHÂN: ${inner.trim()}]`;
+      if ((tag === 'strong' || tag === 'b') && inner.trim() && inner.trim().length < 180) return `[IN ĐẬM: ${inner.trim()}]`;
+      if (/^(p|div|li|h[1-6])$/.test(tag)) return inner.trim() ? inner.trim() + '\n' : '';
+      return inner;
+    };
+    const text = walk(doc.body).replace(/\n{3,}/g, '\n\n').trim();
+    return { text, imgs };
+  }
+
+  function fileParsePrompt(text, imgCount) {
+    return `Bạn là chuyên gia số hóa đề kiểm tra Việt Nam (chương trình GDPT 2018). ${text ? 'Dưới đây là nội dung trích từ file Word' : 'File PDF đính kèm là đề kiểm tra / phiếu bài tập'}.
+NHIỆM VỤ: Đọc TOÀN BỘ file, nhận dạng TẤT CẢ các câu hỏi có trong file và PHÂN LOẠI CHÍNH XÁC theo từng nhóm:
+1. Nhóm "mcq" (PHẦN I – Trắc nghiệm nhiều phương án lựa chọn): câu hỏi có 4 phương án A, B, C, D và 1 đáp án đúng (0=A, 1=B, 2=C, 3=D).
+2. Nhóm "tf" (PHẦN II – Trắc nghiệm đúng/sai): câu có phần dẫn chung và 4 ý a), b), c), d); mỗi ý chọn Đúng (true) hoặc Sai (false).
+3. Nhóm "sa" (PHẦN III – Trả lời ngắn): câu hỏi yêu cầu điền đáp án ngắn gọn (số hoặc cụm từ ngắn), không có phương án A/B/C/D.
+
+QUY TẮC BẮT BUỘC:
+- Giữ trung thực nội dung câu hỏi và phương án trong file (chỉ bỏ số thứ tự đầu câu "Câu 1.", bỏ chữ "A.", "B.", "a)", "b)" ở đầu phương án/ý, bỏ thẻ [IN ĐẬM: ...] / [GẠCH CHÂN: ...]).
+- Nhận diện đáp án đúng: ưu tiên theo bảng đáp án cuối đề, chữ được đánh dấu [GẠCH CHÂN: ...] hoặc [IN ĐẬM: ...] hoặc dấu * trong file. Nếu file chưa có đáp án thì tự giải chính xác và ghi rõ căn cứ vào "explanation".
+- Tự phân loại mức độ nhận thức ("level") cho từng câu (hoặc từng ý Đúng/Sai) theo đúng 3 giá trị: "Nhận biết", "Thông hiểu", "Vận dụng".
+- Không dùng LaTeX hay markdown. Công thức viết bằng Unicode (x², √3, π, Ω, °C).
+${imgCount > 0 ? `- File có ${imgCount} hình đính kèm đánh dấu [HÌNH ĐÍNH KÈM: img_1]..[HÌNH ĐÍNH KÈM: img_${imgCount}]. Nếu câu nào có hình đi kèm, ghi thêm "docImg": "img_K" tương ứng.` : ''}
+- Trích "title" (tên đề kiểm tra nếu thấy ở đầu file), "subject" (môn học nếu rõ), "grade" (lớp nếu rõ, vd "Lớp 12").
+
+CHỈ trả về JSON hợp lệ theo đúng mẫu sau:
+{
+  "title": "Tên đề kiểm tra",
+  "subject": "Công nghệ",
+  "grade": "Lớp 12",
+  "mcq": [{"question":"...","options":["...","...","...","..."],"answer":0,"level":"Nhận biết","explanation":"...","docImg":""}],
+  "tf": [{"question":"Phần dẫn chung...","docImg":"","statements":[{"text":"...","answer":true,"level":"Nhận biết","explanation":"..."},{"text":"...","answer":false,"level":"Thông hiểu","explanation":"..."},{"text":"...","answer":true,"level":"Thông hiểu","explanation":"..."},{"text":"...","answer":false,"level":"Vận dụng","explanation":"..."}]}],
+  "sa": [{"question":"...","answer":"12,5","level":"Vận dụng","explanation":"...","docImg":""}]
+}
+${text ? '\n===== NỘI DUNG FILE WORD =====\n' + text.slice(0, 140000) + '\n===== HẾT FILE =====' : ''}`;
+  }
+
+  function normParsedFile(raw, docxImgs) {
+    const cleanTxt = s => String(s == null ? '' : s).replace(/\[(IN ĐẬM|GẠCH CHÂN):\s*([^\]]*)\]/gi, '$2').replace(/\*\*/g, '').trim();
+    const pickImg = r => {
+      if (!r || !docxImgs || !docxImgs.length) return '';
+      const m = String(r.docImg || '').match(/img_(\d+)/i);
+      if (m) { const idx = parseInt(m[1], 10) - 1; if (docxImgs[idx]) return docxImgs[idx]; }
+      return '';
+    };
+    const mcq = [], tf = [], sa = [];
+    const seen = new Set();
+    const addUnique = (arr, q) => {
+      const k = (q.type || 'mcq') + ':' + q.question.toLowerCase().replace(/\W+/g, '').slice(0, 65);
+      if (!q.question || seen.has(k)) return;
+      seen.add(k); arr.push(q);
+    };
+
+    const rawMcq = Array.isArray(raw.mcq) ? raw.mcq : (Array.isArray(raw.phan1) ? raw.phan1 : (Array.isArray(raw.questions) ? raw.questions.filter(x => !x.type || x.type === 'mcq') : []));
+    rawMcq.forEach(r => {
+      if (!r || !Array.isArray(r.options) || r.options.length < 4) return;
+      const opts = r.options.slice(0, 4).map(o => cleanTxt(o).replace(/^\s*[A-Da-d][.):]\s+/, ''));
+      if (opts.some(o => !o)) return;
+      let a = r.answer;
+      if (typeof a === 'string') { const L = a.trim().toUpperCase().charAt(0); a = LETTERS.includes(L) ? LETTERS.indexOf(L) : parseInt(a, 10); }
+      if (!Number.isInteger(a) || a < 0 || a > 3) a = 0;
+      const q = { question: cleanTxt(r.question).replace(/^\s*Câu\s*\d+\s*[.:]\s*/i, ''), options: opts, answer: a, explanation: cleanTxt(r.explanation) };
+      const lv = normLevel(r.level || r.mucDo, ''); if (lv) q.level = lv;
+      const im = pickImg(r); if (im) q.image = im;
+      addUnique(mcq, q);
+    });
+
+    const rawTf = Array.isArray(raw.tf) ? raw.tf : (Array.isArray(raw.phan2) ? raw.phan2 : (Array.isArray(raw.questions) ? raw.questions.filter(x => x.type === 'tf') : []));
+    rawTf.forEach(r => {
+      const stRaw = (r && (r.statements || r.y)) || [];
+      if (!r || !Array.isArray(stRaw) || stRaw.length < 4) return;
+      const st = stRaw.slice(0, 4).map(y => {
+        if (!y) return null;
+        const txt = cleanTxt(y.text !== undefined ? y.text : y.noiDung).replace(/^\s*[a-dA-D][.)]\s+/, '');
+        if (!txt) return null;
+        let d = y.answer !== undefined ? y.answer : y.dung;
+        if (typeof d === 'string') d = /^(đ|d|true|đúng|dung|1)/i.test(d.trim());
+        const item = { text: txt, answer: !!d, explanation: cleanTxt(y.explanation !== undefined ? y.explanation : y.giaiThich) };
+        const lv = normLevel(y.level || y.mucDo, ''); if (lv) item.level = lv;
+        return item;
+      });
+      if (st.some(x => !x)) return;
+      const q = { type: 'tf', question: cleanTxt(r.question !== undefined ? r.question : r.dan).replace(/^\s*Câu\s*\d+\s*[.:]\s*/i, ''), statements: st, explanation: '' };
+      const im = pickImg(r); if (im) q.image = im;
+      addUnique(tf, q);
+    });
+
+    const rawSa = Array.isArray(raw.sa) ? raw.sa : (Array.isArray(raw.phan3) ? raw.phan3 : (Array.isArray(raw.questions) ? raw.questions.filter(x => x.type === 'sa' || x.type === 'short') : []));
+    rawSa.forEach(r => {
+      if (!r) return;
+      const qTxt = cleanTxt(r.question).replace(/^\s*Câu\s*\d+\s*[.:]\s*/i, '');
+      const ans = Array.isArray(r.answer) ? r.answer.map(cleanTxt).filter(Boolean) : cleanTxt(r.answer);
+      if (!qTxt || !ans || (Array.isArray(ans) && !ans.length)) return;
+      const q = { type: 'sa', question: qTxt, answer: ans, explanation: cleanTxt(r.explanation) };
+      const lv = normLevel(r.level || r.mucDo, ''); if (lv) q.level = lv;
+      const im = pickImg(r); if (im) q.image = im;
+      addUnique(sa, q);
+    });
+
+    return {
+      title: cleanTxt(raw.title || ''),
+      subject: cleanTxt(raw.subject || ''),
+      grade: cleanTxt(raw.grade || ''),
+      mcq, tf, sa,
+      all: [...mcq, ...tf, ...sa]
+    };
+  }
+
+  if ($('qfile-in')) {
+    $('qfile-in').addEventListener('change', () => {
+      const f = $('qfile-in').files && $('qfile-in').files[0];
+      const inf = $('qfile-info');
+      if (inf) { inf.textContent = f ? `Đã chọn: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)` : ''; inf.classList.toggle('hidden', !f); }
+      if ($('qfile-status')) $('qfile-status').classList.add('hidden');
+    });
+  }
+
+  async function parseQuestionsFromFile() {
+    if (!S.geminiKey) return QM.toast('Cần nhập Gemini API key ở tab Cài đặt để AI nhận dạng file.', 'error');
+    const inp = $('qfile-in'), f = inp && inp.files && inp.files[0];
+    if (!f) return QM.toast('Thầy hãy chọn file đề Word (.docx) hoặc PDF trước.', 'error');
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'doc') return QM.toast('File .doc đời cũ chưa đọc được trực tiếp. Thầy mở bằng Word → Lưu thành (Save As) định dạng .docx hoặc PDF rồi tải lên lại.', 'error');
+    if (!['docx', 'pdf'].includes(ext)) return QM.toast('Chỉ hỗ trợ file Word (.docx) hoặc PDF (.pdf).', 'error');
+    if (f.size > 15 * 1024 * 1024) return QM.toast('File quá lớn (tối đa 15 MB).', 'error');
+
+    const btn = $('btn-parse-file'), spin = $('qfile-spin'), btxt = $('qfile-btn-txt'), st = $('qfile-status');
+    btn.disabled = true; if (spin) spin.classList.remove('hidden'); if (btxt) btxt.textContent = 'Đang đọc file & nhận dạng bằng AI...';
+    if (st) { st.textContent = '⏳ Đang trích xuất nội dung file...'; st.classList.remove('hidden'); }
+    try {
+      const ab = await readFileAB(f);
+      let parts = [], text = '', docxImgs = [];
+      if (ext === 'pdf') {
+        parts = [{ inline_data: { mime_type: 'application/pdf', data: abToB64(ab) } }];
+      } else {
+        if (!window.mammoth) throw new Error('Thiếu thư viện đọc Word (vendor/mammoth.browser.min.js).');
+        const conv = await mammoth.convertToHtml({ arrayBuffer: ab });
+        const extRes = docxHtmlToStructuredText(conv.value);
+        text = extRes.text; docxImgs = extRes.imgs;
+        if (text.trim().length < 20) throw new Error('Không đọc được nội dung câu hỏi từ file Word này.');
+      }
+      if (st) st.textContent = '🤖 AI đang nhận dạng các câu hỏi và phân loại nhóm...';
+      const rawTxt = await callGemini(fileParsePrompt(text, docxImgs.length), {
+        parts,
+        onWait: s => { if (st) st.textContent = `⏳ Máy chủ AI đang bận, tự thử lại sau ${s} giây...`; }
+      });
+      const parsed = normParsedFile(parseJsonLoose(rawTxt), docxImgs);
+      if (!parsed.all.length) throw new Error('AI không tìm thấy câu hỏi trắc nghiệm hợp lệ nào trong file này.');
+
+      const append = !!($('qfile-append') && $('qfile-append').checked && S.quiz.questions && S.quiz.questions.length);
+      const merged = append ? groupQuestions([...S.quiz.questions, ...parsed.all]) : parsed.all;
+      const baseTitle = parsed.title || f.name.replace(/\.(docx|pdf)$/i, '').replace(/[_-]+/g, ' ').trim();
+      if (append) {
+        S.quiz.questions = merged;
+        editIdx = -1; editImg = '';
+        renderQuestions();
+      } else {
+        setQuiz({
+          title: baseTitle,
+          subject: parsed.subject || $('ai-subject').value,
+          grade: parsed.grade || $('ai-grade').value,
+          bookTitle: '',
+          scopeLabel: 'Nhập từ file: ' + f.name,
+          questions: merged
+        });
+        $('ai-topic').value = baseTitle; topicEdited = true;
+      }
+      const grpTxt = [
+        parsed.mcq.length ? `${parsed.mcq.length} câu Phần I (Nhiều lựa chọn)` : '',
+        parsed.tf.length ? `${parsed.tf.length} câu Phần II (Đúng/Sai)` : '',
+        parsed.sa.length ? `${parsed.sa.length} câu Phần III (Trả lời ngắn)` : ''
+      ].filter(Boolean).join(', ');
+      const msg = `✅ Đã nhận dạng ${parsed.all.length} câu từ file (${grpTxt}) và phân loại đưa vào Quiz!`;
+      if (st) st.textContent = msg;
+      QM.sound.cheer();
+      QM.toast(msg, 'success');
+    } catch (e) {
+      if (st) st.classList.add('hidden');
+      QM.toast(e.message || 'Không nhận dạng được file.', 'error');
+    } finally {
+      btn.disabled = false; if (spin) spin.classList.add('hidden'); if (btxt) btxt.textContent = '🤖 Nhận dạng & phân loại câu hỏi từ file';
+    }
+  }
+  if ($('btn-parse-file')) $('btn-parse-file').onclick = parseQuestionsFromFile;
+
   /* ======================= DANH SÁCH CÂU HỎI ======================= */
   let editIdx = -1, editImg = '';
   const isTf = q => q && q.type === 'tf';
+  const isSa = q => q && (q.type === 'sa' || q.type === 'short');
+  const isMcq = q => q && !isTf(q) && !isSa(q);
+  const groupQuestions = arr => {
+    const list = Array.isArray(arr) ? arr : [];
+    return [...list.filter(isMcq), ...list.filter(isTf), ...list.filter(isSa)];
+  };
   function setQuiz(q) { S.quiz = { ...q, createdAt: Date.now() }; editIdx = -1; editImg = ''; renderQuestions(); }
   const LV_BADGE = {
     'Nhận biết': 'bg-emerald-950 text-emerald-300 border-emerald-800',
@@ -771,26 +991,50 @@
   }
   function renderQuestions() {
     const qs = S.quiz.questions || [];
-    const nT = qs.filter(isTf).length, nImg = qs.filter(q => q.image).length;
+    const nT = qs.filter(isTf).length, nSa = qs.filter(isSa).length, nM = qs.length - nT - nSa, nImg = qs.filter(q => q.image).length;
     $('q-count').textContent = qs.length;
     const lvCounts = { 'Nhận biết': 0, 'Thông hiểu': 0, 'Vận dụng': 0 };
     qs.forEach(q => { if (!isTf(q) && q.level && lvCounts[q.level] !== undefined) lvCounts[q.level]++; });
     const lvSum = LEVEL_NAMES.filter(k => lvCounts[k] > 0).map(k => `${lvCounts[k]} ${k}`).join(', ');
-    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${qs.length - nT} nhiều lựa chọn, ${nT} đúng/sai` + (nImg ? ` • 🖼️ ${nImg} câu có hình` : '') + (lvSum ? ` • (${lvSum})` : '') : 'Chưa có câu hỏi.';
-    if (!qs.length) { $('q-list').innerHTML = '<div class="p-8 text-center text-slate-500 italic text-sm">Chưa có câu hỏi. Chọn phạm vi ở bên trái rồi bấm tạo đề.</div>'; return; }
+    const partSummary = [nM ? `${nM} nhiều lựa chọn` : '', nT ? `${nT} đúng/sai` : '', nSa ? `${nSa} trả lời ngắn` : ''].filter(Boolean).join(', ');
+    $('q-meta').textContent = qs.length ? `${S.quiz.title || 'Bộ đề'} • ${S.quiz.scopeLabel || S.quiz.subject || ''} • ${partSummary}` + (nImg ? ` • 🖼️ ${nImg} câu có hình` : '') + (lvSum ? ` • (${lvSum})` : '') : 'Chưa có câu hỏi.';
+    if (!qs.length) { $('q-list').innerHTML = '<div class="p-8 text-center text-slate-500 italic text-sm">Chưa có câu hỏi. Chọn phạm vi hoặc tải file Word/PDF ở bên trái rồi bấm tạo đề.</div>'; return; }
     const btns = i => `<button class="text-slate-400 hover:text-white text-xs p-1" data-act="edit" data-i="${i}" title="Sửa nội dung &amp; hình ảnh">✏️</button><button class="text-slate-500 hover:text-rose-400 text-xs p-1" data-act="del" data-i="${i}" title="Xóa">✕</button>`;
     const imgBadge = q => q.image ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">🖼️ ${String(q.image).startsWith('sgk:') ? 'Hình SGK' : 'Có hình'}</span>` : '';
-    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${!isTf(q) ? lvChip(q.level) : ''}${imgBadge(q)}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : ''}`;
+    const chip = q => `${q.lesson !== undefined ? `<span class="inline-block mt-1 mr-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">Bài ${q.lesson}</span>` : ''}${!isTf(q) ? lvChip(q.level) : ''}${imgBadge(q)}${isTf(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">Đúng/Sai</span>' : (isSa(q) ? '<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700/60">Trả lời ngắn</span>' : '')}`;
     const lvSel = (id, val, cls) => `<select id="${id}" class="inp ${cls || ''}"><option value="">(Mức độ)</option>${LEVEL_NAMES.map(k => `<option value="${k}" ${val === k ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
+    const distinctParts = (nM > 0 ? 1 : 0) + (nT > 0 ? 1 : 0) + (nSa > 0 ? 1 : 0);
+    const partOf = q => isTf(q) ? 'tf' : (isSa(q) ? 'sa' : 'mcq');
+    const PART_HDR = {
+      mcq: ['PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN', nM, 'text-purple-300 bg-purple-950/40 border-purple-800/50'],
+      tf: ['PHẦN II. TRẮC NGHIỆM ĐÚNG/SAI', nT, 'text-amber-300 bg-amber-950/40 border-amber-800/50'],
+      sa: ['PHẦN III. TRẢ LỜI NGẮN', nSa, 'text-sky-300 bg-sky-950/40 border-sky-700/50']
+    };
+    let lastPart = '';
     $('q-list').innerHTML = qs.map((q, i) => {
-      if (i === editIdx && isTf(q)) return `
+      const pt = partOf(q);
+      let hdr = '';
+      if (distinctParts > 1 && pt !== lastPart) {
+        lastPart = pt;
+        const h = PART_HDR[pt];
+        hdr = `<div class="px-3 py-1.5 rounded-lg border text-[11px] font-extrabold tracking-wide flex items-center justify-between ${h[2]}"><span>${h[0]}</span><span>${h[1]} câu</span></div>`;
+      }
+      if (i === editIdx && isTf(q)) return hdr + `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <label class="lbl">Dẫn (đoạn thông tin / tình huống)</label><textarea id="eq-q" rows="3" class="inp">${esc(q.question)}</textarea>
           ${imgEditorHtml()}
           ${q.statements.map((s, j) => `<div class="grid grid-cols-12 gap-2 items-center"><span class="col-span-1 text-xs font-bold">${'abcd'[j]})</span><input id="eq-s${j}" class="inp col-span-6" value="${esc(s.text)}">${lvSel('eq-l' + j, s.level || '', 'col-span-3 !px-2')}<select id="eq-a${j}" class="inp col-span-2"><option value="1" ${s.answer ? 'selected' : ''}>Đúng</option><option value="0" ${s.answer ? '' : 'selected'}>Sai</option></select><input id="eq-x${j}" class="inp col-span-12" placeholder="Giải thích ý ${'abcd'[j]}" value="${esc(s.explanation || '')}"></div>`).join('')}
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
         </div>`;
-      if (i === editIdx) return `
+      if (i === editIdx && isSa(q)) return hdr + `
+        <div class="p-4 rounded-xl bg-slate-900 border border-sky-600 space-y-2">
+          <label class="lbl">Câu hỏi trả lời ngắn</label><textarea id="eq-q" rows="2" class="inp">${esc(q.question)}</textarea>
+          ${imgEditorHtml()}
+          <div><label class="lbl">Đáp án đúng (nếu có nhiều cách ghi, cách nhau bằng dấu ;)</label><input id="eq-sa" class="inp" value="${esc(Array.isArray(q.answer) ? q.answer.join('; ') : String(q.answer == null ? '' : q.answer))}"></div>
+          <div class="grid sm:grid-cols-3 gap-2"><div class="sm:col-span-1">${lvSel('eq-lv', q.level || '')}</div><textarea id="eq-e" rows="2" class="inp sm:col-span-2" placeholder="Giải thích">${esc(q.explanation || '')}</textarea></div>
+          <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
+        </div>`;
+      if (i === editIdx) return hdr + `
         <div class="p-4 rounded-xl bg-slate-900 border border-purple-600 space-y-2">
           <textarea id="eq-q" rows="2" class="inp">${esc(q.question)}</textarea>
           ${imgEditorHtml()}
@@ -798,7 +1042,7 @@
           <div class="grid sm:grid-cols-3 gap-2"><div class="sm:col-span-1">${lvSel('eq-lv', q.level || '')}</div><textarea id="eq-e" rows="2" class="inp sm:col-span-2" placeholder="Giải thích">${esc(q.explanation || '')}</textarea></div>
           <div class="flex gap-2"><button class="btn btn-ok" data-act="save" data-i="${i}">Lưu</button><button class="btn btn-g" data-act="cancel">Hủy</button></div>
         </div>`;
-      if (isTf(q)) return `
+      if (isTf(q)) return hdr + `
         <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
           <div class="flex items-start gap-2">
             <span class="w-6 h-6 rounded-md bg-amber-900/60 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
@@ -809,7 +1053,17 @@
           <p class="text-[10px] text-slate-500">Bấm vào từng ý để đổi Đúng/Sai.</p>
           ${q.statements.some(s => s.explanation) ? `<div class="text-[11px] text-slate-400 italic bg-slate-950 p-2 rounded border border-slate-800 space-y-0.5">${q.statements.map((s, j) => s.explanation ? `<div>💡 ${'abcd'[j]}) ${esc(s.explanation)}</div>` : '').join('')}</div>` : ''}
         </div>`;
-      return `
+      if (isSa(q)) return hdr + `
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+          <div class="flex items-start gap-2">
+            <span class="w-6 h-6 rounded-md bg-sky-900/60 text-sky-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
+            <div class="flex-1"><p class="text-sm font-bold text-white leading-snug">${esc(q.question)}</p>${chip(q)}</div>${btns(i)}
+          </div>
+          ${q.image ? QM.questionImageHtml(q.image) : ''}
+          <div class="text-xs p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50 text-emerald-200">Đáp án đúng: <b class="font-mono">${esc(Array.isArray(q.answer) ? q.answer.join(' hoặc ') : String(q.answer == null ? '' : q.answer))}</b></div>
+          ${q.explanation ? `<p class="text-[11px] text-slate-400 italic bg-slate-950 p-2 rounded border border-slate-800">💡 ${esc(q.explanation)}</p>` : ''}
+        </div>`;
+      return hdr + `
         <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
           <div class="flex items-start gap-2">
             <span class="w-6 h-6 rounded-md bg-purple-900/60 text-purple-300 font-bold text-xs flex items-center justify-center shrink-0">${i + 1}</span>
@@ -865,6 +1119,14 @@
           });
           if (!$('eq-q').value.trim() || st.some(s => !s.text)) { QM.toast('Dẫn và 4 ý không được để trống.', 'error'); return; }
           q.question = $('eq-q').value.trim(); q.statements = st;
+        } else if (isSa(q)) {
+          const saRaw = ($('eq-sa') ? $('eq-sa').value : '').trim();
+          if (!$('eq-q').value.trim() || !saRaw) { QM.toast('Câu hỏi và đáp án không được để trống.', 'error'); return; }
+          q.question = $('eq-q').value.trim();
+          const alts = saRaw.split(';').map(x => x.trim()).filter(Boolean);
+          q.answer = alts.length > 1 ? alts : alts[0];
+          q.explanation = $('eq-e').value.trim();
+          if ($('eq-lv')) { const lv = $('eq-lv').value; if (lv) q.level = lv; else delete q.level; }
         } else {
           const opts = [0, 1, 2, 3].map(j => $('eq-o' + j).value.trim());
           if (!$('eq-q').value.trim() || opts.some(o => !o)) { QM.toast('Câu hỏi và 4 phương án không được để trống.', 'error'); return; }

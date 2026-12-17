@@ -4,6 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Giáo viên - AI QuizMaster</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f2442">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="QuizMaster">
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -37,11 +45,11 @@
 
   <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur sticky top-0 z-40">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 shrink-0">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center text-white font-black text-xl">Q</div>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <img src="assets/logo.png" alt="HOÀNG CN" class="w-10 h-10 rounded-full object-contain drop-shadow shrink-0">
         <div class="leading-tight">
-          <div class="font-extrabold text-lg tracking-tight bg-gradient-to-r from-purple-400 via-pink-400 to-yellow-300 bg-clip-text text-transparent">AI QuizMaster</div>
-          <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Cổng giáo viên</div>
+          <div class="font-extrabold text-lg tracking-tight bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-300 bg-clip-text text-transparent">AI QuizMaster</div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Hoàng CN • Cổng giáo viên</div>
         </div>
       </div>
       <nav id="main-nav" class="hidden items-center gap-1 overflow-x-auto">
@@ -80,8 +88,9 @@
     <!-- Đăng nhập / Đăng ký -->
     <section id="scr-auth" class="hidden max-w-md mx-auto space-y-4">
       <div class="card p-6 sm:p-8 space-y-5 shadow-2xl">
-        <div class="text-center space-y-1">
-          <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center mx-auto text-2xl">🎓</div>
+        <div class="text-center space-y-1.5">
+          <img src="assets/logo.png" alt="HOÀNG CN - AI & Tiện ích dạy học" class="w-24 h-24 rounded-full object-contain mx-auto drop-shadow-xl">
+          <div class="text-[10px] font-extrabold uppercase tracking-widest text-amber-300">HOÀNG CN • AI &amp; TIỆN ÍCH DẠY HỌC</div>
           <h1 class="text-2xl font-black">Cổng giáo viên</h1>
           <p class="text-xs text-slate-400">Đăng nhập để tạo đề và tổ chức phòng thi</p>
         </div>
@@ -118,7 +127,24 @@
     </section>
 
     <!-- ỨNG DỤNG -->
-    <div id="app" class="hidden">
+    <div id="app" class="hidden space-y-5">
+
+      <!-- BANNER THƯƠNG HIỆU -->
+      <div class="brand-banner rounded-2xl border border-sky-500/30 bg-gradient-to-r from-[#0b1b34] via-[#132a4f] to-[#1e1b4b] px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-4 shadow-lg">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <img src="assets/logo.png" alt="HOÀNG CN - AI & Tiện ích dạy học" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-contain drop-shadow-lg shrink-0">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-black text-base sm:text-lg text-white tracking-tight">HOÀNG CN – AI QuizMaster</span>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">AI &amp; Tiện ích dạy học</span>
+            </div>
+            <p class="text-[11px] sm:text-xs text-sky-200/80 truncate">Tạo Quiz AI theo SGK &amp; file Word/PDF • Soạn đề Ma trận • Giao bài Tự luyện &amp; Kiểm tra • Phòng thi trực tiếp</p>
+          </div>
+        </div>
+        <div class="hidden md:flex items-center gap-2 shrink-0 text-[11px] text-amber-200/90 font-semibold">
+          <span class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">EduTech • GDPT 2018</span>
+        </div>
+      </div>
 
       <!-- ========== TẠO ĐỀ ========== -->
       <section id="view-create" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -196,6 +222,26 @@
               <button id="btn-add-q" class="btn btn-g flex-1">➕ Câu nhiều lựa chọn</button>
               <button id="btn-add-tf" class="btn btn-g flex-1">➕ Câu đúng/sai</button>
             </div>
+          </div>
+
+          <!-- TẠO QUIZ TỪ FILE WORD / PDF -->
+          <div class="p-3.5 rounded-xl bg-sky-950/35 border border-sky-700/50 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-sky-300 flex items-center gap-1.5">📂 Tạo Quiz từ file Word / PDF tải lên</div>
+              <span class="text-[10px] text-slate-400">.docx / .pdf (≤ 15 MB)</span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">Tải file đề hoặc phiếu câu hỏi có sẵn: AI tự động đọc, nhận dạng câu hỏi – đáp án và <b>phân loại theo nhóm</b> (Phần I: Nhiều lựa chọn, Phần II: Đúng/Sai, Phần III: Trả lời ngắn) rồi đưa vào Quiz.</p>
+            <input type="file" id="qfile-in" accept=".docx,.doc,.pdf" class="inp !p-1.5 !text-xs file:mr-2.5 file:rounded-lg file:border-0 file:bg-sky-600 file:text-white file:px-2.5 file:py-1 file:font-bold">
+            <div id="qfile-info" class="text-[11px] text-slate-400 hidden"></div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+              <input type="checkbox" id="qfile-append" class="accent-sky-500">
+              <span>Nối thêm vào danh sách câu hỏi hiện có (bỏ chọn = tạo bộ đề mới từ file)</span>
+            </label>
+            <button type="button" id="btn-parse-file" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow flex items-center justify-center gap-2 disabled:opacity-60">
+              <span id="qfile-spin" class="hidden animate-spin">🌀</span>
+              <span id="qfile-btn-txt">🤖 Nhận dạng &amp; phân loại câu hỏi từ file</span>
+            </button>
+            <div id="qfile-status" class="text-[11px] text-emerald-300 hidden"></div>
           </div>
         </div>
 
