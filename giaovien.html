@@ -127,24 +127,7 @@
     </section>
 
     <!-- ỨNG DỤNG -->
-    <div id="app" class="hidden space-y-5">
-
-      <!-- BANNER THƯƠNG HIỆU -->
-      <div class="brand-banner rounded-2xl border border-sky-500/30 bg-gradient-to-r from-[#0b1b34] via-[#132a4f] to-[#1e1b4b] px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-4 shadow-lg">
-        <div class="flex items-center gap-3.5 min-w-0">
-          <img src="assets/logo.png" alt="HOÀNG CN - AI & Tiện ích dạy học" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-contain drop-shadow-lg shrink-0">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-black text-base sm:text-lg text-white tracking-tight">HOÀNG CN – AI QuizMaster</span>
-              <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">AI &amp; Tiện ích dạy học</span>
-            </div>
-            <p class="text-[11px] sm:text-xs text-sky-200/80 truncate">Tạo Quiz AI theo SGK &amp; file Word/PDF • Soạn đề Ma trận • Giao bài Tự luyện &amp; Kiểm tra • Phòng thi trực tiếp</p>
-          </div>
-        </div>
-        <div class="hidden md:flex items-center gap-2 shrink-0 text-[11px] text-amber-200/90 font-semibold">
-          <span class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">EduTech • GDPT 2018</span>
-        </div>
-      </div>
+    <div id="app" class="hidden">
 
       <!-- ========== TẠO ĐỀ ========== -->
       <section id="view-create" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -538,6 +521,27 @@
 
       <!-- ========== CÀI ĐẶT ========== -->
       <section id="view-settings" class="hidden max-w-3xl mx-auto space-y-6">
+        <div class="card p-6 space-y-4">
+          <h2 class="text-lg font-bold">🎨 Giao diện mặc định cho tài khoản</h2>
+          <p class="text-xs text-slate-400">Lưu vào tài khoản của thầy/cô — tự động áp dụng mỗi khi đăng nhập trên bất kỳ máy tính hay điện thoại nào.</p>
+          <div class="grid sm:grid-cols-2 gap-3" id="st-theme-group">
+            <button type="button" data-st-theme="light" class="p-3.5 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-3 hover:border-purple-500 transition">
+              <span class="text-2xl">☀️</span>
+              <div>
+                <div class="font-bold text-sm text-white">Giao diện Sáng</div>
+                <div class="text-[11px] text-slate-400">Nền sáng rõ nét, phù hợp trình chiếu trên lớp</div>
+              </div>
+            </button>
+            <button type="button" data-st-theme="dark" class="p-3.5 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-3 hover:border-purple-500 transition">
+              <span class="text-2xl">🌙</span>
+              <div>
+                <div class="font-bold text-sm text-white">Giao diện Tối</div>
+                <div class="text-[11px] text-slate-400">Nền tối dịu mắt khi soạn đề ban đêm</div>
+              </div>
+            </button>
+          </div>
+          <p id="st-theme-msg" class="text-xs text-emerald-300"></p>
+        </div>
         <div class="card p-6 space-y-4">
           <h2 class="text-lg font-bold">🤖 Google Gemini API Key</h2>
           <p class="text-xs text-slate-400">Khóa được lưu trong tài khoản của thầy (chỉ thầy đọc được), dùng được trên mọi máy sau khi đăng nhập.</p>

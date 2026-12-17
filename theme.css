@@ -77,9 +77,6 @@ html.light :is(.border-amber-700, .border-amber-700\/40, .border-amber-700\/50, 
 html.light :is(.border-emerald-700, .border-emerald-700\/40, .border-emerald-800) { border-color: #6ee7b7; }
 html.light :is(.border-indigo-500\/30, .border-indigo-700, .border-indigo-700\/40, .border-indigo-700\/60, .border-indigo-800) { border-color: #a5b4fc; }
 html.light :is(.border-sky-700, .border-sky-700\/50, .border-sky-700\/60, .border-sky-800) { border-color: #7dd3fc; }
-html.light .brand-banner .text-white { color: #ffffff !important; }
-html.light .brand-banner .text-amber-300, html.light .brand-banner .text-amber-200\/90 { color: #fde68a !important; }
-html.light .brand-banner .text-sky-200\/80 { color: #bae6fd !important; }
 html.light .file\:bg-sky-600::file-selector-button { color: #fff; }
 html.light .border-orange-700\/50 { border-color: #fdba74; }
 html.light :is(.border-purple-700, .border-purple-800, .border-purple-800\/50) { border-color: #d8b4fe; }

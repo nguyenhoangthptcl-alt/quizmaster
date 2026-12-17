@@ -160,12 +160,34 @@
     sel.innerHTML = arr.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
     if (val && arr.includes(val)) sel.value = val;
   }
+  function paintThemeChoice(t) {
+    const cur = (t === 'light' || t === 'dark') ? t : (window.QMTheme ? QMTheme.get() : 'dark');
+    const grp = $('st-theme-group');
+    if (grp) {
+      grp.querySelectorAll('[data-st-theme]').forEach(btn => {
+        const on = btn.dataset.stTheme === cur;
+        btn.classList.toggle('border-purple-500', on);
+        btn.classList.toggle('ring-2', on);
+        btn.classList.toggle('ring-purple-500/40', on);
+        btn.classList.toggle('border-slate-700', !on);
+      });
+    }
+    const msg = $('st-theme-msg');
+    if (msg) {
+      msg.textContent = S.defaultTheme
+        ? `✅ Mặc định của tài khoản: ${S.defaultTheme === 'light' ? '☀️ Giao diện Sáng' : '🌙 Giao diện Tối'}`
+        : `Đang dùng: ${cur === 'light' ? '☀️ Giao diện Sáng' : '🌙 Giao diện Tối'} (bấm chọn ở trên để lưu mặc định cho tài khoản).`;
+    }
+  }
   async function loadPrivate() {
     try {
       const v = (await db().ref('private/' + S.user.username).once('value')).val() || {};
       S.geminiKey = v.geminiKey || ''; S.geminiModel = v.geminiModel || '';
+      S.defaultTheme = (v.defaultTheme === 'light' || v.defaultTheme === 'dark') ? v.defaultTheme : '';
+      if (S.defaultTheme && window.QMTheme) QMTheme.set(S.defaultTheme);
     } catch (e) { }
     $('st-key').value = S.geminiKey; $('st-model').value = S.geminiModel; updateAiBadge();
+    paintThemeChoice(S.defaultTheme);
   }
   function updateAiBadge() {
     const b = $('ai-badge');
@@ -1329,15 +1351,29 @@ ${text ? '\n===== NỘI DUNG FILE WORD =====\n' + text.slice(0, 140000) + '\n===
   };
 
   /* ======================= CÀI ĐẶT ======================= */
+  if ($('st-theme-group')) {
+    $('st-theme-group').addEventListener('click', async e => {
+      const btn = e.target.closest('[data-st-theme]'); if (!btn) return;
+      const t = btn.dataset.stTheme;
+      if (t !== 'light' && t !== 'dark') return;
+      if (window.QMTheme) QMTheme.set(t);
+      S.defaultTheme = t;
+      paintThemeChoice(t);
+      try {
+        await db().ref('private/' + S.user.username).update({ defaultTheme: t });
+        QM.toast(`Đã đặt giao diện mặc định: ${t === 'light' ? 'Sáng' : 'Tối'}.`, 'success');
+      } catch (err) { QM.toast(QM.fbError(err), 'error'); }
+    });
+  }
   $('st-save').onclick = async () => {
     const key = $('st-key').value.trim(), model = $('st-model').value.trim();
     try {
-      await db().ref('private/' + S.user.username).set({ geminiKey: key, geminiModel: model });
+      await db().ref('private/' + S.user.username).update({ geminiKey: key, geminiModel: model });
       S.geminiKey = key; S.geminiModel = model; updateAiBadge(); $('st-msg').textContent = 'Đã lưu.'; QM.toast('Đã lưu cấu hình AI.', 'success');
     } catch (e) { QM.toast(QM.fbError(e), 'error'); }
   };
   $('st-clear').onclick = async () => {
-    try { await db().ref('private/' + S.user.username).remove(); S.geminiKey = ''; S.geminiModel = ''; $('st-key').value = ''; $('st-model').value = ''; updateAiBadge(); QM.toast('Đã xóa key.', 'info'); } catch (e) { QM.toast(QM.fbError(e), 'error'); }
+    try { await db().ref('private/' + S.user.username).update({ geminiKey: null, geminiModel: null }); S.geminiKey = ''; S.geminiModel = ''; $('st-key').value = ''; $('st-model').value = ''; updateAiBadge(); QM.toast('Đã xóa key.', 'info'); } catch (e) { QM.toast(QM.fbError(e), 'error'); }
   };
   $('st-test').onclick = async () => {
     const key = $('st-key').value.trim(); if (!key) return QM.toast('Nhập API key trước.', 'error');
