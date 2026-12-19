@@ -1,0 +1,33 @@
+{
+  "id": "./luyentap.html",
+  "name": "AI QuizMaster – Luyện Tập & Kiểm Tra",
+  "short_name": "QuizMaster LT",
+  "description": "Luyện tập và làm bài kiểm tra trực tuyến AI QuizMaster – Hoàng CN",
+  "start_url": "./luyentap.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f2442",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 /* Service Worker tối giản giúp cài đặt AI QuizMaster dưới dạng Web App (PWA) trên điện thoại và máy tính */
-const CACHE_NAME = 'qm-pwa-v1';
+const CACHE_NAME = 'qm-pwa-v2';
 const CORE_ASSETS = [
   './manifest.webmanifest',
+  './manifest-giaovien.webmanifest',
+  './manifest-luyentap.webmanifest',
   './assets/logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png'
