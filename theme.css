@@ -226,3 +226,18 @@ html.theme-sky .as-stat-box { background-color: #f0f9ff !important; border-color
 html.theme-candy .as-stat-box { background-color: #fdf2f8 !important; border-color: #f9a8d4 !important; }
 html.theme-mint .as-stat-box { background-color: #ecfdf5 !important; border-color: #6ee7b7 !important; }
 html.theme-sunny .as-stat-box { background-color: #fffbeb !important; border-color: #fcd34d !important; }
+
+/* Lưới module điều hướng trên điện thoại & máy tính bảng */
+@media (max-width: 1279px) {
+  html.light #main-nav.gv-nav:not(.hidden) { border-top-color: #e2e8f0; }
+  html.light #main-nav.gv-nav .navtab:not(.on) { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+  html.light #main-nav.gv-nav .navtab:not(.on):hover { background: #e2e8f0; color: #0f172a; }
+  html.theme-sky #main-nav.gv-nav:not(.hidden) { border-top-color: #bae6fd; }
+  html.theme-sky #main-nav.gv-nav .navtab:not(.on) { background: #f0f9ff; border-color: #bae6fd; color: #0369a1; }
+  html.theme-candy #main-nav.gv-nav:not(.hidden) { border-top-color: #fbcfe8; }
+  html.theme-candy #main-nav.gv-nav .navtab:not(.on) { background: #fdf2f8; border-color: #fbcfe8; color: #9d174d; }
+  html.theme-mint #main-nav.gv-nav:not(.hidden) { border-top-color: #a7f3d0; }
+  html.theme-mint #main-nav.gv-nav .navtab:not(.on) { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+  html.theme-sunny #main-nav.gv-nav:not(.hidden) { border-top-color: #fde68a; }
+  html.theme-sunny #main-nav.gv-nav .navtab:not(.on) { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+}
