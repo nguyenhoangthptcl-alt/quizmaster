@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const esc = QM.escapeHtml;
   const app = () => window.QMApp;
-  const A = { inited: false, list: {}, cur: null, rows: [], meta: null };
+  const A = { inited: false, list: {}, stats: {}, tab: 'create', cur: null, rows: [], meta: null };
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
   const isTf = q => q && q.type === 'tf';
@@ -99,21 +99,157 @@
   $('as-create').onclick = create;
   $('as-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText($('as-link').value); QM.toast('Đã chép link bài giao.', 'success'); };
 
-  /* ---------- Danh sách ---------- */
+  /* ---------- Chuyển tab Tạo giao bài / Bài đã giao ---------- */
+  function setTab(tab) {
+    A.tab = tab === 'list' ? 'list' : 'create';
+    if ($('as-panel-create')) $('as-panel-create').classList.toggle('hidden', A.tab !== 'create');
+    if ($('as-panel-list')) $('as-panel-list').classList.toggle('hidden', A.tab !== 'list');
+    if ($('as-tabs') && $('as-tabs').querySelectorAll) {
+      $('as-tabs').querySelectorAll('[data-as-tab]').forEach(b => b.classList.toggle('on', b.dataset.asTab === A.tab));
+    }
+    if (A.tab === 'list') { renderList(); loadAllStats(false); }
+  }
+  if ($('as-tabs')) {
+    $('as-tabs').addEventListener('click', e => {
+      const b = e.target.closest('[data-as-tab]');
+      if (b) setTab(b.dataset.asTab);
+    });
+  }
+  if ($('as-goto-list')) $('as-goto-list').onclick = () => setTab('list');
+  if ($('as-goto-create')) $('as-goto-create').onclick = () => setTab('create');
+  if ($('as-search')) $('as-search').addEventListener('input', () => renderList());
+  if ($('as-filter')) $('as-filter').addEventListener('change', () => renderList());
+  if ($('as-refresh-stats')) $('as-refresh-stats').onclick = () => loadAllStats(true);
+
+  /* ---------- Thống kê từng thẻ bài giao ---------- */
+  function calcScores(meta, qs, key, subs) {
+    const test = (meta && meta.mode) === 'test';
+    const scores = [];
+    Object.keys(subs || {}).forEach(uid => {
+      const si = subs[uid];
+      const atts = Object.keys((si && si.att) || {}).sort((x, y) => parseInt(x.slice(1), 10) - parseInt(y.slice(1), 10)).map(n => ({ n, ...si.att[n] }));
+      if (!atts.length) return;
+      const scored = atts.map(at => ({ at, r: QM.scoreAssign(qs, key, at.a || {}, { onlyAnswered: !test }) })).filter(x => test || x.r.max > 0);
+      if (!scored.length) return;
+      const best = scored.reduce((p, c) => c.r.score10 > p.r.score10 ? c : p, scored[0]);
+      const used = test ? scored[0] : best;
+      scores.push(used.r.score10);
+    });
+    const n = scores.length;
+    if (!n) return { n: 0, avg: 0, pass: 0, pG: 0, pK: 0, pT: 0, pY: 0, cG: 0, cK: 0, cT: 0, cY: 0 };
+    const avg = scores.reduce((a, b) => a + b, 0) / n;
+    let cG = 0, cK = 0, cT = 0, cY = 0;
+    scores.forEach(s => { if (s >= 8) cG++; else if (s >= 6.5) cK++; else if (s >= 5) cT++; else cY++; });
+    const pct = c => Math.round(c / n * 100);
+    return { n, avg, pass: pct(cG + cK + cT), pG: pct(cG), pK: pct(cK), pT: pct(cT), pY: pct(cY), cG, cK, cT, cY };
+  }
+
+  function statBoxHtml(st) {
+    if (!st) return '<div class="text-[11px] text-slate-500 italic py-2">⏳ Đang tải thống kê...</div>';
+    if (!st.n) return '<div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[11px] text-slate-400 text-center">👥 Chưa có học sinh nào làm bài</div>';
+    return `<div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2">
+      <div class="grid grid-cols-3 gap-1 text-center">
+        <div><div class="text-[10px] text-slate-400">Học sinh</div><div class="font-black text-xs text-white">👥 ${st.n}</div></div>
+        <div><div class="text-[10px] text-slate-400">Điểm TB</div><div class="font-black text-xs text-yellow-300">${fmt(st.avg)}</div></div>
+        <div><div class="text-[10px] text-slate-400">Đạt ≥5đ</div><div class="font-black text-xs ${st.pass >= 70 ? 'text-emerald-300' : (st.pass >= 50 ? 'text-amber-300' : 'text-rose-300')}">${st.pass}%</div></div>
+      </div>
+      <div class="h-2 rounded-full overflow-hidden flex bg-slate-800" title="Giỏi (≥8): ${st.cG} HS • Khá (6,5–8): ${st.cK} HS • TB (5–6,5): ${st.cT} HS • Chưa đạt (<5): ${st.cY} HS">
+        ${st.pG ? `<div class="bg-emerald-500 h-full" style="width:${st.pG}%"></div>` : ''}
+        ${st.pK ? `<div class="bg-sky-500 h-full" style="width:${st.pK}%"></div>` : ''}
+        ${st.pT ? `<div class="bg-amber-400 h-full" style="width:${st.pT}%"></div>` : ''}
+        ${st.pY ? `<div class="bg-rose-500 h-full" style="width:${st.pY}%"></div>` : ''}
+      </div>
+      <div class="flex flex-wrap justify-between gap-x-1.5 text-[10px] text-slate-400 font-medium">
+        <span class="text-emerald-300">Giỏi ${st.pG}%</span>
+        <span class="text-sky-300">Khá ${st.pK}%</span>
+        <span class="text-amber-300">TB ${st.pT}%</span>
+        <span class="text-rose-300">Yếu ${st.pY}%</span>
+      </div>
+    </div>`;
+  }
+
+  function updateSummaryBar() {
+    const bar = $('as-summary-bar'); if (!bar) return;
+    const codes = Object.keys(A.list || {});
+    let totalStu = 0, loaded = 0;
+    codes.forEach(c => { if (A.stats[c]) { totalStu += A.stats[c].n; loaded++; } });
+    bar.textContent = codes.length ? `${codes.length} bài giao • ${totalStu} lượt HS đã làm` : '';
+  }
+
+  async function loadAllStats(force) {
+    const a = app(); if (!a || !a.db) return;
+    const db = a.db();
+    const codes = Object.keys(A.list || {}).filter(c => force || !A.stats[c]);
+    if (!codes.length) { updateSummaryBar(); return; }
+    const btn = $('as-refresh-stats');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+    try {
+      for (let i = 0; i < codes.length; i += 4) {
+        const batch = codes.slice(i, i + 4);
+        await Promise.all(batch.map(async code => {
+          try {
+            const [m, q, k, s] = await Promise.all(['meta', 'q', 'key', 'subs'].map(n => db.ref(`assign/${code}/${n}`).once('value')));
+            const st = calcScores(m.val() || A.list[code] || {}, QM.arr(q.val()), QM.arr(k.val()), s.val() || {});
+            A.stats[code] = st;
+            const box = $('as-stat-' + code);
+            if (box) box.innerHTML = statBoxHtml(st);
+          } catch (e) { }
+        }));
+        updateSummaryBar();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🔄 Cập nhật thống kê'; }
+      updateSummaryBar();
+    }
+  }
+
+  /* ---------- Danh sách dạng thẻ ô bàn cờ ---------- */
   function renderList() {
-    const items = Object.entries(A.list).map(([code, v]) => ({ code, ...v })).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
-    $('as-count').textContent = items.length + ' bài';
-    $('as-list').innerHTML = items.length ? items.map(it => `
-      <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div><div class="font-bold text-white text-sm">${esc(it.title)}</div>
-          <div class="text-xs text-slate-400"><span class="px-1.5 py-0.5 rounded ${it.mode === 'test' ? 'bg-rose-950 text-rose-300' : 'bg-emerald-950 text-emerald-300'}">${it.mode === 'test' ? 'Kiểm tra' : 'Tự luyện'}</span>
-            • ${it.n || '?'} câu • Mã <b class="font-mono text-yellow-300">${esc(it.code)}</b> • ${it.status === 'closed' ? '<span class="text-rose-300">Đã đóng</span>' : '<span class="text-emerald-300">Đang mở</span>'} • ${it.createdAt ? new Date(it.createdAt).toLocaleString('vi-VN') : ''}</div></div>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn btn-g" data-as="link" data-c="${esc(it.code)}">🔗 Chép link</button>
-          <button class="btn btn-p" data-as="res" data-c="${esc(it.code)}">📊 Kết quả</button>
-          <button class="btn btn-g" data-as="toggle" data-c="${esc(it.code)}">${it.status === 'closed' ? '▶️ Mở lại' : '⏸ Đóng bài'}</button>
-          <button class="btn btn-r" data-as="del" data-c="${esc(it.code)}">🗑</button>
-        </div></div>`).join('') : '<div class="text-sm text-slate-500 italic">Chưa giao bài nào.</div>';
+    const allItems = Object.entries(A.list).map(([code, v]) => ({ code, ...v })).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+    if ($('as-count')) $('as-count').textContent = allItems.length;
+    const qStr = ($('as-search') ? $('as-search').value : '').trim().toLowerCase();
+    const flt = $('as-filter') ? $('as-filter').value : 'all';
+    const items = allItems.filter(it => {
+      if (qStr && !String(it.title || '').toLowerCase().includes(qStr) && !String(it.code || '').toLowerCase().includes(qStr)) return false;
+      if (flt === 'test' && it.mode !== 'test') return false;
+      if (flt === 'practice' && it.mode === 'test') return false;
+      if (flt === 'open' && it.status === 'closed') return false;
+      if (flt === 'closed' && it.status !== 'closed') return false;
+      return true;
+    });
+    updateSummaryBar();
+    if (!allItems.length) {
+      $('as-list').innerHTML = '<div class="col-span-full card p-8 text-center text-sm text-slate-500 italic">Chưa giao bài nào. Bấm <b>📝 Tạo giao bài</b> để tạo bài đầu tiên.</div>';
+      return;
+    }
+    if (!items.length) {
+      $('as-list').innerHTML = '<div class="col-span-full card p-6 text-center text-sm text-slate-500 italic">Không tìm thấy bài giao phù hợp với bộ lọc.</div>';
+      return;
+    }
+    $('as-list').innerHTML = items.map(it => {
+      const isTest = it.mode === 'test', isClosed = it.status === 'closed';
+      const dateStr = it.createdAt ? new Date(it.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      return `<div class="as-card card p-4 flex flex-col justify-between gap-3 border hover:border-purple-500/60 transition shadow-sm">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-1.5 text-[11px]">
+            <span class="px-2 py-0.5 rounded-full font-bold ${isTest ? 'bg-rose-950 text-rose-300 border border-rose-800/60' : 'bg-emerald-950 text-emerald-300 border border-emerald-800/60'}">${isTest ? '🎯 Kiểm tra' : '📘 Tự luyện'}</span>
+            <span class="font-mono font-extrabold text-yellow-300 tracking-wider bg-slate-900 px-2 py-0.5 rounded-md border border-slate-800">${esc(it.code)}</span>
+          </div>
+          <div class="font-bold text-white text-sm leading-snug line-clamp-2 min-h-[2.5rem]" title="${esc(it.title)}">${esc(it.title)}</div>
+          <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
+            <span>${it.n || '?'} câu • ${isClosed ? '<span class="text-rose-300 font-semibold">● Đã đóng</span>' : '<span class="text-emerald-300 font-semibold">● Đang mở</span>'}</span>
+            <span class="text-[10px] text-slate-500">${esc(dateStr)}</span>
+          </div>
+        </div>
+        <div id="as-stat-${esc(it.code)}">${statBoxHtml(A.stats[it.code])}</div>
+        <div class="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-800/80">
+          <button class="btn btn-p !px-2 !py-1.5 !text-[11px] col-span-2" data-as="res" data-c="${esc(it.code)}">📊 Kết quả</button>
+          <button class="btn btn-g !px-2 !py-1.5 !text-[11px]" data-as="link" data-c="${esc(it.code)}" title="Chép link gửi học sinh">🔗</button>
+          <button class="btn btn-g !px-1.5 !py-1.5 !text-[11px]" data-as="toggle" data-c="${esc(it.code)}" title="${isClosed ? 'Mở lại bài' : 'Đóng bài'}">${isClosed ? '▶️' : '⏸'}</button>
+        </div>
+        <div class="flex justify-end -mt-1.5"><button class="text-[11px] text-slate-500 hover:text-rose-400" data-as="del" data-c="${esc(it.code)}">🗑 Xóa bài giao</button></div>
+      </div>`;
+    }).join('');
   }
   $('as-list').addEventListener('click', async e => {
     const b = e.target.closest('[data-as]'); if (!b) return;
@@ -138,6 +274,7 @@
   async function showResults(code) {
     const db = app().db(); A.cur = code;
     $('as-res-card').classList.remove('hidden'); $('as-res-title').textContent = 'Đang tải kết quả...';
+    if ($('as-res-card').scrollIntoView) $('as-res-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
       const [m, q, k, s] = await Promise.all(['meta', 'q', 'key', 'subs'].map(n => db.ref(`assign/${code}/${n}`).once('value')));
       const meta = m.val() || {}, qs = QM.arr(q.val()), key = QM.arr(k.val()), subs = s.val() || {};
@@ -163,6 +300,9 @@
       });
       rows.sort((x, y) => y.score - x.score || x.name.localeCompare(y.name));
       A.rows = rows; A.nQ = qs.length;
+      A.stats[code] = calcScores(meta, qs, key, subs);
+      const cbox = $('as-stat-' + code); if (cbox) cbox.innerHTML = statBoxHtml(A.stats[code]);
+      updateSummaryBar();
       $('as-res-title').textContent = `Kết quả: ${meta.title || code} (${test ? 'kiểm tra' : 'tự luyện'}, mã ${code})`;
       const sc = rows.map(r => r.score), avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0;
       const card = (l, v) => `<div class="rounded-xl bg-slate-900 border border-slate-800 p-2"><div class="text-slate-400">${l}</div><div class="text-lg font-black text-white">${v}</div></div>`;
@@ -224,7 +364,11 @@
   function init() {
     if (A.inited) return; A.inited = true;
     const a = app();
-    a.db().ref('userAssign/' + a.user().username).on('value', s => { A.list = s.val() || {}; renderList(); }, e => QM.toast(QM.fbError(e), 'error'));
+    a.db().ref('userAssign/' + a.user().username).on('value', s => {
+      A.list = s.val() || {};
+      renderList();
+      if (A.tab === 'list') loadAllStats(false);
+    }, e => QM.toast(QM.fbError(e), 'error'));
   }
-  window.QMAssign = { onShow() { init(); refreshSources(); }, _A: A };
+  window.QMAssign = { onShow() { init(); refreshSources(); setTab(A.tab); }, setTab, _A: A };
 })();

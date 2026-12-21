@@ -338,11 +338,23 @@
 
       <!-- ========== GIAO BÀI LUYỆN TẬP / KIỂM TRA Ở NHÀ ========== -->
       <section id="view-assign" class="hidden space-y-5">
-        <div><h2 class="text-xl font-black">🏠 Giao bài: luyện tập và kiểm tra ở nhà</h2>
-          <p class="text-xs text-slate-400 max-w-3xl">Giao bộ đề cho học sinh làm ở nhà qua một đường link. <b>Tự luyện</b>: học sinh làm không giới hạn thời gian, xem đáp án ngay. <b>Kiểm tra lấy điểm</b>: giới hạn thời gian và số lần làm, thầy/cô xem bảng điểm. Hỗ trợ câu trắc nghiệm nhiều lựa chọn và câu đúng/sai.</p></div>
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black">🏠 Giao bài: luyện tập và kiểm tra ở nhà</h2>
+            <p class="text-xs text-slate-400 max-w-3xl">Giao bộ đề cho học sinh làm ở nhà qua đường link hoặc mã bài. Hỗ trợ câu nhiều lựa chọn (Phần I), đúng/sai (Phần II) và trả lời ngắn (Phần III).</p>
+          </div>
+          <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800" id="as-tabs">
+            <button type="button" class="navtab on" data-as-tab="create">📝 Tạo giao bài</button>
+            <button type="button" class="navtab flex items-center gap-1.5" data-as-tab="list">📋 Bài đã giao <span id="as-count" class="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/25 text-purple-200 font-extrabold">0</span></button>
+          </div>
+        </div>
 
-        <div class="card p-5 space-y-4">
-          <h3 class="font-bold">1. Tạo bài giao mới</h3>
+        <!-- PHẦN 1: TẠO GIAO BÀI -->
+        <div id="as-panel-create" class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-bold text-base">📝 Tạo bài giao mới</h3>
+            <span class="text-[11px] text-slate-400">Chọn bộ đề, thiết lập chế độ rồi lấy link gửi học sinh</span>
+          </div>
           <div class="grid md:grid-cols-2 gap-3">
             <div><label class="lbl">Lấy câu hỏi từ</label><select id="as-src" class="inp"></select><div id="as-src-info" class="text-[11px] text-slate-400 mt-1"></div></div>
             <div><label class="lbl">Tên bài giao</label><input id="as-title" class="inp" placeholder="vd: Ôn tập Bài 3 - Mạch điện 3 pha"></div>
@@ -390,24 +402,42 @@
           <div class="flex flex-wrap items-center gap-2"><button id="as-create" class="btn btn-p py-3 px-6 disabled:opacity-60">🚀 Tạo bài giao và lấy link</button><span id="as-msg" class="text-xs text-slate-400"></span></div>
           <div id="as-created" class="hidden p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/40 space-y-2 text-sm">
             <div class="font-bold text-emerald-300">✅ Đã tạo bài giao. Gửi link này cho học sinh (qua Zalo, nhóm lớp):</div>
-            <div class="flex flex-wrap items-center gap-2"><input id="as-link" readonly class="inp font-mono text-xs flex-1 min-w-[260px] select-all"><button id="as-copy" class="btn btn-ok">🔗 Chép link</button></div>
+            <div class="flex flex-wrap items-center gap-2"><input id="as-link" readonly class="inp font-mono text-xs flex-1 min-w-[260px] select-all"><button id="as-copy" class="btn btn-ok">🔗 Chép link</button><button type="button" id="as-goto-list" class="btn btn-g">📋 Xem trong Bài đã giao</button></div>
             <div class="text-xs text-slate-300">Mã bài: <b class="font-mono text-yellow-300 text-sm" id="as-code"></b> (học sinh cũng có thể vào trang luyện tập và nhập mã này)</div>
           </div>
         </div>
 
-        <div class="card p-5 space-y-3">
-          <div class="flex items-center justify-between"><h3 class="font-bold">2. Các bài đã giao</h3><span id="as-count" class="text-xs text-slate-400"></span></div>
-          <div id="as-list" class="space-y-2"></div>
-        </div>
-
-        <div id="as-res-card" class="card p-5 space-y-4 hidden">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="font-bold" id="as-res-title">Kết quả</h3>
-            <div class="flex flex-wrap gap-2"><button id="as-res-csv" class="btn btn-ok disabled:opacity-60">📊 Xuất Excel (.xlsx)</button><button id="as-res-csv2" class="btn btn-g" title="Tải dạng CSV">CSV</button><button id="as-res-refresh" class="btn btn-g">🔄 Tải lại</button><button id="as-res-close" class="btn btn-g">Đóng</button></div>
+        <!-- PHẦN 2: BÀI ĐÃ GIAO (DẠNG THẺ Ô BÀN CỜ + THỐNG KÊ) -->
+        <div id="as-panel-list" class="hidden space-y-4">
+          <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <input id="as-search" class="inp !w-full sm:!w-64 !py-1.5 text-xs" placeholder="🔍 Tìm tên bài hoặc mã bài...">
+              <select id="as-filter" class="inp !w-auto !py-1.5 text-xs">
+                <option value="all">Tất cả hình thức</option>
+                <option value="test">🎯 Kiểm tra lấy điểm</option>
+                <option value="practice">📘 Tự luyện</option>
+                <option value="open">🟢 Đang mở</option>
+                <option value="closed">🔴 Đã đóng</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="as-summary-bar" class="text-xs text-slate-400 hidden sm:inline"></span>
+              <button type="button" id="as-refresh-stats" class="btn btn-g !py-1.5 !text-xs">🔄 Cập nhật thống kê</button>
+              <button type="button" id="as-goto-create" class="btn btn-p !py-1.5 !text-xs">➕ Giao bài mới</button>
+            </div>
           </div>
-          <div id="as-res-sum" class="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs"></div>
-          <div class="overflow-x-auto"><table class="w-full" id="as-res-table"><thead></thead><tbody></tbody></table></div>
-          <div><h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Tỉ lệ làm đúng từng câu</h4><div id="as-res-items" class="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs"></div></div>
+
+          <div id="as-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+
+          <div id="as-res-card" class="card p-5 space-y-4 hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-bold" id="as-res-title">Kết quả</h3>
+              <div class="flex flex-wrap gap-2"><button id="as-res-csv" class="btn btn-ok disabled:opacity-60">📊 Xuất Excel (.xlsx)</button><button id="as-res-csv2" class="btn btn-g" title="Tải dạng CSV">CSV</button><button id="as-res-refresh" class="btn btn-g">🔄 Tải lại</button><button id="as-res-close" class="btn btn-g">Đóng</button></div>
+            </div>
+            <div id="as-res-sum" class="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs"></div>
+            <div class="overflow-x-auto"><table class="w-full" id="as-res-table"><thead></thead><tbody></tbody></table></div>
+            <div><h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Tỉ lệ làm đúng từng câu</h4><div id="as-res-items" class="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs"></div></div>
+          </div>
         </div>
       </section>
 
@@ -523,21 +553,31 @@
       <section id="view-settings" class="hidden max-w-3xl mx-auto space-y-6">
         <div class="card p-6 space-y-4">
           <h2 class="text-lg font-bold">🎨 Giao diện mặc định cho tài khoản</h2>
-          <p class="text-xs text-slate-400">Lưu vào tài khoản của thầy/cô — tự động áp dụng mỗi khi đăng nhập trên bất kỳ máy tính hay điện thoại nào.</p>
-          <div class="grid sm:grid-cols-2 gap-3" id="st-theme-group">
-            <button type="button" data-st-theme="light" class="p-3.5 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-3 hover:border-purple-500 transition">
-              <span class="text-2xl">☀️</span>
-              <div>
-                <div class="font-bold text-sm text-white">Giao diện Sáng</div>
-                <div class="text-[11px] text-slate-400">Nền sáng rõ nét, phù hợp trình chiếu trên lớp</div>
-              </div>
+          <p class="text-xs text-slate-400">Chọn phong cách giao diện yêu thích — tự động lưu vào tài khoản và áp dụng trên mọi thiết bị khi đăng nhập.</p>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3" id="st-theme-group">
+            <button type="button" data-st-theme="dark" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-purple-500 transition">
+              <span class="w-9 h-9 rounded-xl bg-slate-950 border border-slate-700 flex items-center justify-center text-lg shrink-0">🌙</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Đêm Vũ Trụ</div><div class="text-[10px] text-slate-400 truncate">Tối dịu mắt</div></div>
             </button>
-            <button type="button" data-st-theme="dark" class="p-3.5 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-3 hover:border-purple-500 transition">
-              <span class="text-2xl">🌙</span>
-              <div>
-                <div class="font-bold text-sm text-white">Giao diện Tối</div>
-                <div class="text-[11px] text-slate-400">Nền tối dịu mắt khi soạn đề ban đêm</div>
-              </div>
+            <button type="button" data-st-theme="light" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-purple-500 transition">
+              <span class="w-9 h-9 rounded-xl bg-white border border-slate-300 flex items-center justify-center text-lg shrink-0">☀️</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Sáng Tối Giản</div><div class="text-[10px] text-slate-400 truncate">Trắng thanh lịch</div></div>
+            </button>
+            <button type="button" data-st-theme="sky" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-sky-400 transition">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-400 to-cyan-300 flex items-center justify-center text-lg shrink-0">🌤️</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Bầu Trời Xanh</div><div class="text-[10px] text-slate-400 truncate">Tươi sáng, mát mẻ</div></div>
+            </button>
+            <button type="button" data-st-theme="candy" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-pink-400 transition">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-pink-400 to-purple-400 flex items-center justify-center text-lg shrink-0">🍭</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Kẹo Ngọt Pastel</div><div class="text-[10px] text-slate-400 truncate">Ngộ nghĩnh, vui tươi</div></div>
+            </button>
+            <button type="button" data-st-theme="mint" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-emerald-400 transition">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-400 to-teal-300 flex items-center justify-center text-lg shrink-0">🌿</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Rừng Xanh Tươi</div><div class="text-[10px] text-slate-400 truncate">Thiên nhiên dịu mắt</div></div>
+            </button>
+            <button type="button" data-st-theme="sunny" class="p-3 rounded-xl border-2 border-slate-700 bg-slate-900/60 text-left flex items-center gap-2.5 hover:border-amber-400 transition">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-400 to-orange-400 flex items-center justify-center text-lg shrink-0">🌻</span>
+              <div class="min-w-0"><div class="font-bold text-xs sm:text-sm text-white truncate">Nắng Mai Vui Nhộn</div><div class="text-[10px] text-slate-400 truncate">Ấm áp, năng động</div></div>
             </button>
           </div>
           <p id="st-theme-msg" class="text-xs text-emerald-300"></p>

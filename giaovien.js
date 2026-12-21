@@ -160,8 +160,10 @@
     sel.innerHTML = arr.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
     if (val && arr.includes(val)) sel.value = val;
   }
+  const isThemeId = t => window.QMTheme && window.QMTheme.isValid ? QMTheme.isValid(t) : ['dark', 'light', 'sky', 'candy', 'mint', 'sunny'].includes(t);
+  const themeLbl = t => (window.QMTheme && window.QMTheme.label && QMTheme.label(t)) || t;
   function paintThemeChoice(t) {
-    const cur = (t === 'light' || t === 'dark') ? t : (window.QMTheme ? QMTheme.get() : 'dark');
+    const cur = isThemeId(t) ? t : (window.QMTheme ? QMTheme.get() : 'dark');
     const grp = $('st-theme-group');
     if (grp) {
       grp.querySelectorAll('[data-st-theme]').forEach(btn => {
@@ -175,15 +177,15 @@
     const msg = $('st-theme-msg');
     if (msg) {
       msg.textContent = S.defaultTheme
-        ? `✅ Mặc định của tài khoản: ${S.defaultTheme === 'light' ? '☀️ Giao diện Sáng' : '🌙 Giao diện Tối'}`
-        : `Đang dùng: ${cur === 'light' ? '☀️ Giao diện Sáng' : '🌙 Giao diện Tối'} (bấm chọn ở trên để lưu mặc định cho tài khoản).`;
+        ? `✅ Mặc định của tài khoản: ${themeLbl(S.defaultTheme)}`
+        : `Đang dùng: ${themeLbl(cur)} (bấm chọn ở trên để lưu mặc định cho tài khoản).`;
     }
   }
   async function loadPrivate() {
     try {
       const v = (await db().ref('private/' + S.user.username).once('value')).val() || {};
       S.geminiKey = v.geminiKey || ''; S.geminiModel = v.geminiModel || '';
-      S.defaultTheme = (v.defaultTheme === 'light' || v.defaultTheme === 'dark') ? v.defaultTheme : '';
+      S.defaultTheme = isThemeId(v.defaultTheme) ? v.defaultTheme : '';
       if (S.defaultTheme && window.QMTheme) QMTheme.set(S.defaultTheme);
     } catch (e) { }
     $('st-key').value = S.geminiKey; $('st-model').value = S.geminiModel; updateAiBadge();
@@ -1355,13 +1357,13 @@ ${text ? '\n===== NỘI DUNG FILE WORD =====\n' + text.slice(0, 140000) + '\n===
     $('st-theme-group').addEventListener('click', async e => {
       const btn = e.target.closest('[data-st-theme]'); if (!btn) return;
       const t = btn.dataset.stTheme;
-      if (t !== 'light' && t !== 'dark') return;
+      if (!isThemeId(t)) return;
       if (window.QMTheme) QMTheme.set(t);
       S.defaultTheme = t;
       paintThemeChoice(t);
       try {
         await db().ref('private/' + S.user.username).update({ defaultTheme: t });
-        QM.toast(`Đã đặt giao diện mặc định: ${t === 'light' ? 'Sáng' : 'Tối'}.`, 'success');
+        QM.toast(`Đã đặt giao diện mặc định: ${themeLbl(t)}.`, 'success');
       } catch (err) { QM.toast(QM.fbError(err), 'error'); }
     });
   }
