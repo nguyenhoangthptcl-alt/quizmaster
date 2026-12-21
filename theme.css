@@ -19,8 +19,9 @@ html.light .theme-toggle:hover { background: #f1f5f9; }
 html.light body.bg-slate-900 { background: #eef2f7; }
 html.light .bg-slate-950 { background-color: #ffffff; }
 html.light .bg-slate-950\/90, html.light .bg-slate-950\/80 { background-color: rgba(255,255,255,.92); }
+html.light .bg-slate-950\/70, html.light .bg-slate-950\/60 { background-color: #f8fafc; }
 html.light .bg-slate-900 { background-color: #f1f5f9; }
-html.light .bg-slate-900\/50, html.light .bg-slate-900\/60 { background-color: rgba(241,245,249,.8); }
+html.light .bg-slate-900\/50, html.light .bg-slate-900\/60, html.light .bg-slate-900\/90 { background-color: #f8fafc; }
 html.light .bg-slate-800 { background-color: #e2e8f0; }
 html.light .hover\:bg-slate-700:hover { background-color: #cbd5e1; }
 html.light .bg-black\/40 { background-color: rgba(255,255,255,.75); }
@@ -213,3 +214,15 @@ html.theme-sunny .navtab.on, html.theme-sunny .mode-pill.on, html.theme-sunny .b
 }
 html.theme-sunny .inp:focus { border-color: #f97316; box-shadow: 0 0 0 3px rgba(249,115,22,.18); }
 html.theme-sunny .theme-toggle { background: #fef3c7; border-color: #fcd34d; color: #b45309; }
+
+/* Khung biểu đồ thống kê trên thẻ Bài đã giao – sáng rõ, tương phản cao trên mọi giao diện */
+.as-stat-box { background-color: #1e293b !important; border: 1px solid #334155 !important; }
+.as-stat-lbl { color: #cbd5e1 !important; }
+.as-stat-bar { background-color: #334155 !important; }
+html.light .as-stat-box { background-color: #f8fafc !important; border-color: #cbd5e1 !important; }
+html.light .as-stat-lbl { color: #475569 !important; }
+html.light .as-stat-bar { background-color: #e2e8f0 !important; }
+html.theme-sky .as-stat-box { background-color: #f0f9ff !important; border-color: #7dd3fc !important; }
+html.theme-candy .as-stat-box { background-color: #fdf2f8 !important; border-color: #f9a8d4 !important; }
+html.theme-mint .as-stat-box { background-color: #ecfdf5 !important; border-color: #6ee7b7 !important; }
+html.theme-sunny .as-stat-box { background-color: #fffbeb !important; border-color: #fcd34d !important; }

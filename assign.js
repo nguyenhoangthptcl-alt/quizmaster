@@ -146,24 +146,24 @@
 
   function statBoxHtml(st) {
     if (!st) return '<div class="text-[11px] text-slate-500 italic py-2">⏳ Đang tải thống kê...</div>';
-    if (!st.n) return '<div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[11px] text-slate-400 text-center">👥 Chưa có học sinh nào làm bài</div>';
-    return `<div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2">
+    if (!st.n) return '<div class="as-stat-box p-2.5 rounded-xl text-[11px] text-slate-400 text-center">👥 Chưa có học sinh nào làm bài</div>';
+    return `<div class="as-stat-box p-2.5 rounded-xl space-y-2">
       <div class="grid grid-cols-3 gap-1 text-center">
-        <div><div class="text-[10px] text-slate-400">Học sinh</div><div class="font-black text-xs text-white">👥 ${st.n}</div></div>
-        <div><div class="text-[10px] text-slate-400">Điểm TB</div><div class="font-black text-xs text-yellow-300">${fmt(st.avg)}</div></div>
-        <div><div class="text-[10px] text-slate-400">Đạt ≥5đ</div><div class="font-black text-xs ${st.pass >= 70 ? 'text-emerald-300' : (st.pass >= 50 ? 'text-amber-300' : 'text-rose-300')}">${st.pass}%</div></div>
+        <div><div class="as-stat-lbl text-[10px] font-semibold">Học sinh</div><div class="font-black text-xs text-white">👥 ${st.n}</div></div>
+        <div><div class="as-stat-lbl text-[10px] font-semibold">Điểm TB</div><div class="font-black text-xs text-amber-500">${fmt(st.avg)}</div></div>
+        <div><div class="as-stat-lbl text-[10px] font-semibold">Đạt ≥5đ</div><div class="font-black text-xs ${st.pass >= 70 ? 'text-emerald-400' : (st.pass >= 50 ? 'text-amber-500' : 'text-rose-400')}">${st.pass}%</div></div>
       </div>
-      <div class="h-2 rounded-full overflow-hidden flex bg-slate-800" title="Giỏi (≥8): ${st.cG} HS • Khá (6,5–8): ${st.cK} HS • TB (5–6,5): ${st.cT} HS • Chưa đạt (<5): ${st.cY} HS">
+      <div class="as-stat-bar h-2.5 rounded-full overflow-hidden flex shadow-inner" title="Giỏi (≥8): ${st.cG} HS • Khá (6,5–8): ${st.cK} HS • TB (5–6,5): ${st.cT} HS • Chưa đạt (<5): ${st.cY} HS">
         ${st.pG ? `<div class="bg-emerald-500 h-full" style="width:${st.pG}%"></div>` : ''}
         ${st.pK ? `<div class="bg-sky-500 h-full" style="width:${st.pK}%"></div>` : ''}
         ${st.pT ? `<div class="bg-amber-400 h-full" style="width:${st.pT}%"></div>` : ''}
         ${st.pY ? `<div class="bg-rose-500 h-full" style="width:${st.pY}%"></div>` : ''}
       </div>
-      <div class="flex flex-wrap justify-between gap-x-1.5 text-[10px] text-slate-400 font-medium">
-        <span class="text-emerald-300">Giỏi ${st.pG}%</span>
-        <span class="text-sky-300">Khá ${st.pK}%</span>
-        <span class="text-amber-300">TB ${st.pT}%</span>
-        <span class="text-rose-300">Yếu ${st.pY}%</span>
+      <div class="flex flex-wrap justify-between gap-x-1.5 text-[10px] font-bold">
+        <span class="text-emerald-400">Giỏi ${st.pG}%</span>
+        <span class="text-sky-400">Khá ${st.pK}%</span>
+        <span class="text-amber-500">TB ${st.pT}%</span>
+        <span class="text-rose-400">Yếu ${st.pY}%</span>
       </div>
     </div>`;
   }
